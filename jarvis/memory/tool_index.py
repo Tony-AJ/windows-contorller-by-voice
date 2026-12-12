@@ -23,6 +23,21 @@ EXAMPLES: dict[str, list[str]] = {
     "find_apps": ["what is the app called for photos", "is excel installed", "which editors do I have"],
     "close_app": ["close notepad", "quit chrome", "kill the frozen app", "exit spotify"],
     "list_windows": ["which windows are open", "what am I running on screen"],
+    "save_routine": [
+        "save work mode as open vs code and spotify",
+        "make a routine called focus that mutes and opens notepad",
+    ],
+    "run_routine": ["start work mode", "run my morning routine", "set up for gaming", "do my usual setup"],
+    "list_routines": ["what routines do I have", "show my routines", "what does work mode do"],
+    "delete_routine": ["delete the work mode routine", "remove my gaming routine"],
+    "start_recording": ["start recording a routine called evening", "watch what I do and save it as study mode"],
+    "stop_recording": ["stop recording", "that's it, save the routine", "done recording"],
+    "schedule_routine": [
+        "run work mode every weekday at 9",
+        "start my morning routine when I log in",
+        "every day at 7 run news mode",
+    ],
+    "unschedule_routine": ["stop running work mode automatically", "cancel the schedule for my morning routine"],
     "read_window": [
         "what buttons are in this window",
         "what does the dialog say",
@@ -93,6 +108,16 @@ GROUPS = [
         "recent_files",
     ],  # fmt: skip
     ["open_app", "find_apps", "close_app", "list_windows", "window_action"],
+    [
+        "save_routine",
+        "run_routine",
+        "list_routines",
+        "delete_routine",
+        "start_recording",
+        "stop_recording",
+        "schedule_routine",
+        "unschedule_routine",
+    ],
     ["read_window", "click", "type_into", "select_option", "press_keys", "read_screen", "list_windows"],
     ["volume", "brightness", "media_control"],
     ["remember", "forget", "recall_memory"],

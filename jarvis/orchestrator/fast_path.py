@@ -99,21 +99,40 @@ def _level_intent(t: str, noun: str, tool: str) -> FastMatch | None:
 
 
 class FastPath:
-    def __init__(self, app_resolver=None):
+    def __init__(self, app_resolver=None, routine_resolver=None):
         # app_resolver(name) -> bool: True when the name confidently matches an installed app
         self.app_resolver = app_resolver
+        # routine_resolver(spoken) -> saved routine name or None
+        self.routine_resolver = routine_resolver
 
     def match(self, text: str) -> FastMatch | None:
         t = normalise(text)
         if not t or len(t) > 60 or COMPOUND.search(t):
             return None
-        for matcher in (self._audio, self._display, self._media, self._system, self._open, self._close):
+        for matcher in (self._routine, self._audio, self._display, self._media, self._system, self._open, self._close):
             found = matcher(t)
             if found:
                 return found
         return None
 
     # ------------------------------------------------------------------ groups
+    def _routine(self, t: str) -> FastMatch | None:
+        if self.routine_resolver is None:
+            return None
+        # recording is a mode switch: never leave it to the model, which may claim it stopped without doing so
+        if re.fullmatch(
+            r"(?:stop|end|finish|done) recording(?: (?:the |this )?routine)?|that's it,? stop recording", t
+        ):
+            return FastMatch("stop_recording", {}, "stop_recording")
+        rec = re.fullmatch(
+            r"(?:start|begin) recording (?:a |the |my )?(?:new )?(?:routine )?(?:called |named )?(.+)", t
+        )
+        if rec and rec.group(1) not in ("routine", "a routine"):
+            return FastMatch("start_recording", {"name": rec.group(1).removesuffix(" routine")}, "start_recording")
+        m = re.fullmatch(r"(?:(?:run|start|do|begin|activate|switch to|go to)(?: my| the)? )?(.+?)(?: routine)?", t)
+        name = self.routine_resolver(m.group(1)) if m else None
+        return FastMatch("run_routine", {"name": name}, "routine") if name else None
+
     def _audio(self, t: str) -> FastMatch | None:
         if re.fullmatch(r"(?:mute|silence)(?: (?:the )?(?:sound|audio|volume|speakers|computer))?", t):
             return FastMatch("volume", {"action": "mute"}, "mute")
