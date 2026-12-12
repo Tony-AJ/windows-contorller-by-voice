@@ -129,17 +129,40 @@ class Rig:
 
 
 def level_check(rig: Rig) -> dict[str, Any]:
-    print("\n[1/3] Microphone level. Stay quiet for 3 seconds...", flush=True)
-    quiet = rig.read(3.0)
-    print("Now say anything for 3 seconds (e.g. count to five)...", flush=True)
+    print('\n[1/3] Microphone level. Press Enter, then after the beep say: "testing one two three"', flush=True)
+    quiet = rig.read(2.0)  # room noise before the prompt
+    input("  ")
     beep()
-    loud = rig.read(3.0)
-    save_wav(rig.out / "level_speech.wav", loud)
-    noise, speech = rms(quiet), rms(loud)
-    snr = 20 * np.log10(max(speech, 1) / max(noise, 1))
-    verdict = "good" if snr >= 15 else "ok" if snr >= 8 else "LOW: move closer or check the input device"
-    print(f"  noise {noise:.0f}, speech {speech:.0f}, signal-to-noise {snr:.1f} dB: {verdict}")
-    return {"noise_rms": round(noise, 1), "speech_rms": round(speech, 1), "snr_db": round(float(snr), 1)}
+    speech = rig.utterance()  # waits for the voice detector, so a late start doesn't read as silence
+    if speech is None:
+        print("  no speech detected: check the input device in Windows sound settings")
+        return {"noise_rms": round(rms(quiet), 1), "speech_rms": 0.0, "snr_db": 0.0}
+    save_wav(rig.out / "level_speech.wav", speech)
+    noise, level = rms(quiet), rms(speech)
+    snr = 20 * np.log10(max(level, 1) / max(noise, 1))
+    verdict = "good" if snr >= 20 else "ok" if snr >= 10 else "LOW: move closer or raise the mic level"
+    print(f"  noise {noise:.0f}, speech {level:.0f}, signal-to-noise {snr:.1f} dB: {verdict}")
+    return {"noise_rms": round(noise, 1), "speech_rms": round(level, 1), "snr_db": round(float(snr), 1)}
+
+
+class Replay:
+    """Stands in for the microphone: plays back the cmd_NN.wav files of an earlier run, in order."""
+
+    def __init__(self, folder: Path, out: Path, stt_model: str):
+        from jarvis.voice.stt import FasterWhisperSTT
+
+        self.files = sorted(folder.glob("cmd_*.wav"))
+        self.out = out
+        self.stt = FasterWhisperSTT(stt_model)
+
+    def utterance(self) -> np.ndarray | None:
+        if not self.files:
+            return None
+        with wave.open(str(self.files.pop(0))) as w:
+            return np.frombuffer(w.readframes(w.getnframes()), np.int16)
+
+    def close(self) -> None:
+        pass
 
 
 def wake_trials(rig: Rig, n: int) -> list[dict[str, Any]]:
@@ -172,7 +195,7 @@ def false_wakes(rig: Rig, seconds: float) -> dict[str, Any]:
     return {"seconds": seconds, "false_wakes": hits, "peak": round(peak, 3)}
 
 
-def command_trials(rig: Rig, ids: set[str] | None, live: bool) -> dict[str, Any]:
+def command_trials(rig: Any, ids: set[str] | None, live: bool, prompt: bool = True) -> dict[str, Any]:
     from evals.runner import load, run_suite
 
     tasks = [t for t in load("phase1") if not ids or t["id"] in ids]
@@ -183,8 +206,9 @@ def command_trials(rig: Rig, ids: set[str] | None, live: bool) -> dict[str, Any]
 
     def hear(utterance: str) -> str:
         n = next(count)
-        input(f'\n  {n}/{len(tasks)}  "{utterance}"   press Enter, then speak after the beep ')
-        beep()
+        if prompt:
+            input(f'\n  {n}/{len(tasks)}  "{utterance}"   press Enter, then speak after the beep ')
+            beep()
         audio = rig.utterance()
         if audio is None:
             print("    (nothing heard)")
@@ -246,6 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--wake", type=int, default=5, help="wake word tries (0 to skip)")
     parser.add_argument("--false-wake", type=float, default=0, help="seconds of the false-wake test")
     parser.add_argument("--skip-commands", action="store_true")
+    parser.add_argument("--replay", type=Path, help="re-score the recordings of an earlier run (no microphone)")
     parser.add_argument("--stt-model", default=None, help="whisper size (default: STT_MODEL from .env)")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
@@ -254,11 +279,19 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings.from_env()
     out = settings.data_dir / "mic_test" / time.strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
-    rig = Rig(out, args.stt_model or settings.stt_model, settings.wake_threshold)
-    report: dict[str, Any] = {
-        "stt_model": args.stt_model or settings.stt_model,
-        "wake_threshold": settings.wake_threshold,
-    }
+    model = args.stt_model or settings.stt_model
+    report: dict[str, Any] = {"stt_model": model, "wake_threshold": settings.wake_threshold}
+    if args.replay:
+        old = json.loads((args.replay / "report.json").read_text(encoding="utf-8"))
+        replay = Replay(args.replay, out, model)
+        report["replay_of"] = str(args.replay)
+        report["commands"] = command_trials(
+            replay, {r["id"] for r in old["commands"]["tasks"]}, not args.offline, prompt=False
+        )
+        (out / "report.json").write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+        summarise(report, out)
+        return 0
+    rig = Rig(out, model, settings.wake_threshold)
     try:
         report["level"] = level_check(rig)
         if args.wake:
@@ -274,6 +307,11 @@ def main(argv: list[str] | None = None) -> int:
         rig.close()
         (out / "report.json").write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
 
+    summarise(report, out)
+    return 0
+
+
+def summarise(report: dict[str, Any], out: Path) -> None:
     print("\n=== summary ===")
     if "level" in report:
         print(f"mic: signal-to-noise {report['level']['snr_db']} dB")
@@ -299,7 +337,6 @@ def main(argv: list[str] | None = None) -> int:
                     f"  FAIL {r['id']}: said {r['utterance']!r}, heard {r.get('heard')!r}: {'; '.join(r['failures'])}"
                 )
     print(f"\nsaved to {out}")
-    return 0
 
 
 if __name__ == "__main__":
