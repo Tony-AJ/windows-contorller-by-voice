@@ -34,6 +34,12 @@ class Settings:
     agent_max_steps: int = 8
     agent_max_input_tokens: int = 32000
     data_dir: Path = ROOT / ".jarvis"
+    stt_engine: str = "local"  # local (faster-whisper on CPU) | groq
+    stt_model: str = "base"  # tiny | base | small (already cached locally)
+    wake_threshold: float = 0.5
+    tts_voice: str = "zira"  # part of a Windows voice name: zira, hazel, david
+    tts_rate: int = 1  # -10..10
+    follow_up_s: float = 0.0  # >0: listen this long after a reply without the wake word
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -53,4 +59,10 @@ class Settings:
             agent_max_steps=int(_get("AGENT_MAX_STEPS", "8")),
             agent_max_input_tokens=int(_get("AGENT_MAX_INPUT_TOKENS", "32000")),
             data_dir=data_dir,
+            stt_engine=_get("STT_ENGINE", "local"),
+            stt_model=_get("STT_MODEL", "base"),
+            wake_threshold=float(_get("WAKE_THRESHOLD", "0.5")),
+            tts_voice=_get("TTS_VOICE", "zira"),
+            tts_rate=int(_get("TTS_RATE", "1")),
+            follow_up_s=float(_get("FOLLOW_UP_S", "0")),
         )
