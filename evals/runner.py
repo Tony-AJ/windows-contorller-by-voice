@@ -183,12 +183,14 @@ def run_suite(
     stt_model: str = "base",
     use_memory: bool = False,
     only: set[str] | None = None,
+    hear: Any = None,
 ) -> dict[str, Any]:
     from jarvis.tools.apps import INDEX
 
     rows = []
     settings = Settings.from_env() if live else None
-    hear = _voice_pipeline(stt_model) if voice else None
+    if hear is None and voice:
+        hear = _voice_pipeline(stt_model)
     fixture = MemoryFixture(settings) if use_memory and live else None
     tools_sent: list[int] = []
     before = _usage_totals()

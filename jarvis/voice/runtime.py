@@ -56,7 +56,17 @@ def run_voice(settings: Settings, build_session, tray: bool = True, speak: bool 
         icon = Tray(on_pause=pause, on_quit=assistant.shutdown).start()
         assistant.on_state = icon.show
 
-    print(f"Ready in {time.perf_counter() - t0:.1f} s (STT {transcriber.name}).")
+    hotkey = None
+    if settings.hotkey:
+        from jarvis.voice.hotkey import Hotkey
+
+        hotkey = Hotkey(settings.hotkey, assistant.request_wake).start()
+        if hotkey.error:
+            print(f"Push-to-talk off: {hotkey.error}.")
+            hotkey = None
+
+    keys = f", or press {settings.hotkey}" if hotkey else ""
+    print(f"Ready in {time.perf_counter() - t0:.1f} s (STT {transcriber.name}). Say 'Hey Jarvis'{keys}.")
     mic.start()
     try:
         assistant.run()
@@ -65,6 +75,8 @@ def run_voice(settings: Settings, build_session, tray: bool = True, speak: bool 
     finally:
         mic.stop()
         tts.close()
+        if hotkey:
+            hotkey.stop()
         if icon:
             icon.stop()
     return 0
