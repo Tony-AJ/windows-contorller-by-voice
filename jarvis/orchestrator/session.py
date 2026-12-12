@@ -1,0 +1,52 @@
+"""One conversation: routes each request to the fast path or the agent, keeps short history."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from jarvis.llm.providers import LLMError
+from jarvis.orchestrator.agent_loop import Agent, TurnResult
+from jarvis.orchestrator.fast_path import FastPath
+
+HISTORY_TURNS = 6
+
+
+class Session:
+    def __init__(self, agent: Agent, fast_path: FastPath | None = None):
+        self.agent = agent
+        self.fast_path = fast_path
+        self.history: list[dict[str, Any]] = []
+
+    def handle(self, text: str) -> TurnResult:
+        started = time.perf_counter()
+        match = self.fast_path.match(text) if self.fast_path else None
+        if match is not None:
+            result = self._run_fast(text, match)
+        else:
+            try:
+                result = self.agent.run(text, self.history[-2 * HISTORY_TURNS :])
+            except LLMError as exc:  # spoken and printed instead of crashing the voice loop
+                result = TurnResult(request=text, answer="I can't reach the language model right now.")
+                result.stop_reason = f"provider_error: {exc.kind}: {exc}"
+            result.via = "agent"
+        result.total_ms = round((time.perf_counter() - started) * 1000, 1)
+        self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": result.answer}]
+        return result
+
+    def _run_fast(self, text: str, match) -> TurnResult:
+        self.agent.audit.write("request", text=text, via="fast_path", intent=match.intent)
+        observation, outcome = self.agent.execute(match.tool, match.args)
+        record = {"tool": match.tool, "arguments": match.args, **outcome}
+        if outcome.get("ok"):
+            answer = observation
+        elif outcome.get("decision") == "declined":
+            answer = "Okay, I won't."
+        else:
+            answer = observation.removeprefix("Error: ").removeprefix("Refused: ")
+            answer = answer[:1].upper() + answer[1:]
+        result = TurnResult(request=text, answer=answer, stop_reason="answered", tool_calls=[record])
+        result.steps.append({"step": 1, "text": "", "calls": [record], "fast_path": match.intent})
+        result.via = "fast"
+        self.agent.audit.write("turn_end", stop_reason="answered", answer=answer, via="fast_path")
+        return result
