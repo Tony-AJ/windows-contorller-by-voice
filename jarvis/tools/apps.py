@@ -157,7 +157,10 @@ class CloseApp(Tool):
         "type": "object",
         "properties": {
             "name": {"type": "string", "description": "App/process name or part of a window title"},
-            "force": {"type": "boolean", "description": "Kill instead of closing politely"},
+            "force": {
+                "type": "boolean",
+                "description": "Kill instead of closing. Only if the user says it is frozen or asks to force it",
+            },
         },
         "required": ["name"],
     }

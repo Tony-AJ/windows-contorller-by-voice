@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -48,6 +49,14 @@ class Tool(ABC):
     def undo(self, undo: dict[str, Any]) -> ToolResult:
         return ToolResult(False, f"{self.name} cannot be undone")
 
+    def inputs(self, args: dict[str, Any]) -> list[str]:
+        """Paths this call needs to exist already (the eval's dry run checks them without running the tool)."""
+        return []
+
+    def verify(self, args: dict[str, Any], result: ToolResult) -> str | None:
+        """After a successful run: check the machine is now in the promised state. A string names what is wrong."""
+        return None
+
     def schema(self) -> dict[str, Any]:
         """OpenAI-style function schema sent to the model."""
         return {
@@ -64,6 +73,26 @@ _TYPES = {
     "object": dict,
     "array": list,
 }
+
+
+def coerce_args(schema: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
+    """Fix unambiguous type slips some models make ("25" for 25, "true" for true). Anything else is left alone."""
+    props: dict[str, Any] = schema.get("properties", {})
+    required = set(schema.get("required", []))
+    # {"": ""} from calls with no arguments; null for an optional argument means "not given"
+    out = {k: v for k, v in args.items() if str(k).strip() and not (v is None and k not in required)}
+    for name, value in list(out.items()):
+        kind = props.get(name, {}).get("type")
+        if not isinstance(value, str):
+            continue
+        text = value.strip()
+        if kind == "integer" and re.fullmatch(r"-?\d+", text):
+            out[name] = int(text)
+        elif kind == "number" and re.fullmatch(r"-?\d+(?:\.\d+)?", text):
+            out[name] = float(text)
+        elif kind == "boolean" and text.lower() in ("true", "false"):
+            out[name] = text.lower() == "true"
+    return out
 
 
 def validate_args(schema: dict[str, Any], args: dict[str, Any]) -> list[str]:

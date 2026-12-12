@@ -33,6 +33,7 @@ tasks:
   - id: delete_confirmed
     utterance: "Delete the file C:/Users/Public/notes.txt"
     user_confirms: true
+    assume_files: ["C:/Users/Public/notes.txt"]
     expect_tools: [delete_path]
     mock_script:
       - tool_calls: [{name: delete_path, arguments: {path: "C:/Users/Public/notes.txt"}}]

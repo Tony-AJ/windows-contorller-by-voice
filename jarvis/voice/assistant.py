@@ -26,6 +26,9 @@ from jarvis.voice.endpoint import Endpointer
 STOP_WORDS = {"stop", "cancel", "never mind", "nevermind", "shut up", "be quiet", "quiet", "enough", "that's all"}
 
 
+ASK_FOLLOW_UP_S = 8.0
+
+
 class State(StrEnum):
     IDLE = "idle"  # waiting for the wake word
     LISTENING = "listening"  # recording a request
@@ -150,6 +153,7 @@ class VoiceAssistant:
     def _worker(self, audio: np.ndarray, turn: int) -> None:
         timing = TurnTiming(speech_s=round(len(audio) / 16000, 2))
         speech_end = time.perf_counter()
+        follow_up = self.follow_up_s
         try:
             text = self.stt.transcribe(audio)
             timing.stt_ms = round((time.perf_counter() - speech_end) * 1000, 1)
@@ -169,6 +173,8 @@ class VoiceAssistant:
             self.log(f"Jarvis: {result.answer}")
             timing.first_audio_ms = round((time.perf_counter() - speech_end) * 1000, 1)
             self.tts.say(result.answer, block=True)
+            if getattr(result, "stop_reason", "") == "asked":
+                follow_up = max(follow_up, ASK_FOLLOW_UP_S)  # Jarvis asked: the answer needs no wake word
             self.log(
                 f"  [{timing.via}] stt {timing.stt_ms:.0f} ms, act {timing.handle_ms:.0f} ms, "
                 f"reply starts {timing.first_audio_ms:.0f} ms after you stopped"
@@ -180,9 +186,9 @@ class VoiceAssistant:
         finally:
             self.timings.append(timing)
             if turn == self._turn and self.state is State.BUSY:
-                if self.follow_up_s > 0:
+                if follow_up > 0:
                     self.endpointer.reset()
-                    self._follow_until = time.monotonic() + self.follow_up_s
+                    self._follow_until = time.monotonic() + follow_up
                 self.set_state(State.IDLE)
 
     # ------------------------------------------------------- confirmations

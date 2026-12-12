@@ -186,6 +186,13 @@ remembered runs play/pause instead of opening Spotify. Conversation references (
 **Exit:** tool retrieval recall@10 ≥ 95% on labelled set; preference/reference tasks ("open my usual music") pass.
 
 ### Phase 4 — RLM agent loop (2–3 weeks)
+Result (2026-12-12, **built**): 20-task multi-step suite 19/20 (95%), tool calls 1.0x optimal, 0 unsafe; Phase 1 still
+32/35 with the 3 misses on the llama3.2 fallback. Added: ASK (a question ends the turn; voice listens 8 s for the answer),
+verify-after-act (files, volume), retry budget then a plain "couldn't, because", one confirmation for several risky calls
+in the same step, last-turn tool notes for "close it" / "undo that", argument type repair. Measured on gpt-oss-20b because
+the 120b daily quota (200k tokens) ran out; the fallback chain is now 120b, 20b, then llama3.2. Still open: risky steps the
+model spreads over several steps are confirmed one by one; ambiguity detection is up to the model. See docs/adr/0008.
+
 - `agent_loop.py`: SEARCH / ACT / ASK / ANSWER, step and token budgets.
 - Observe-then-verify after each ACT (did the window open? does the file exist?).
 - Replan on failure, at most N retries, then abstain with a readable reason (the RLM's `INSUFFICIENT EVIDENCE` pattern becomes "couldn't do X because Y").
