@@ -300,3 +300,11 @@ def test_malformed_tool_call_retried_once_with_a_hint():
 
     with pytest.raises(MalformedResponse):
         Agent(Flaky(2), ToolRegistry([Counter()])).run("hi")
+
+
+def test_repeating_a_successful_call_forces_an_answer():
+    script = [tc(("set_level", {"level": 5}))] * 3 + ["Level is 5."]
+    a, _, provider = make(script, Counter())
+    r = a.run("what level")
+    assert r.answer == "Level is 5." and r.stop_reason == "answered"
+    assert provider.requests[-1]["tools"] == []
