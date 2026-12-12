@@ -22,6 +22,22 @@ RUNNABLE = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf
 SKIP_DIRS = {"appdata", "node_modules", ".git", ".venv", "venv", "__pycache__", "$recycle.bin", ".gradle", ".cache"}
 SEARCH_TIME_LIMIT_S = 6.0
 
+# Set by the runtime when the file index is available: name -> [(path, score)]. Lets a tool that
+# was given a misheard path ("notes.text") answer with the real candidates.
+SUGGEST = None
+
+
+def missing(path: Path) -> ToolError:
+    hint = ""
+    if SUGGEST is not None:
+        try:
+            matches = SUGGEST(path.name)
+        except Exception:
+            matches = []
+        if matches:
+            hint = "; did you mean: " + ", ".join(p for p, _ in matches[:3]) + "?"
+    return ToolError(f"{path} does not exist{hint}")
+
 
 def _tier_of(*raw_paths: str, base: RiskTier) -> RiskTier:
     tier = base
@@ -140,7 +156,7 @@ class OpenPath(Tool):
     def run(self, args: dict[str, Any]) -> ToolResult:
         path = resolve_path(args["path"])
         if not path.exists():
-            raise ToolError(f"{path} does not exist")
+            raise missing(path)
         os.startfile(str(path))
         return ToolResult(True, f"Opened {path.name}.", {"path": str(path)})
 
@@ -200,7 +216,7 @@ class MovePath(Tool):
         src = resolve_path(args["source"])
         dst = resolve_path(args["destination"])
         if not src.exists():
-            raise ToolError(f"{src} does not exist")
+            raise missing(src)
         if dst.is_dir():
             dst = dst / src.name
         if dst.exists():
@@ -239,7 +255,7 @@ class DeletePath(Tool):
 
         path = resolve_path(args["path"])
         if not path.exists():
-            raise ToolError(f"{path} does not exist")
+            raise missing(path)
         send2trash(str(path))
         return ToolResult(True, f"Moved {path.name} to the Recycle Bin.", {"path": str(path)})
 
