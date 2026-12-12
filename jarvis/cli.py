@@ -41,13 +41,16 @@ def build_memory(settings: Settings, log=print):
     return memory
 
 
-def build_agent(settings: Settings, confirmer: Confirmer = ask_user, memory=None) -> Agent:
+def build_agent(settings: Settings, confirmer: Confirmer = ask_user, memory=None, provider=None) -> Agent:
+    from jarvis.routines import RoutineManager, RoutineStore
+
     journal = UndoJournal(settings.data_dir / "undo.jsonl")
-    registry = default_registry(journal, memory)
+    routines = RoutineManager(RoutineStore(settings.data_dir / "routines.json"))
+    registry = default_registry(journal, memory, routines)
     if memory is not None:
         memory.tools.index(registry.tools())
-    return Agent(
-        provider=from_settings(settings),
+    agent = Agent(
+        provider=provider if provider is not None else from_settings(settings),
         registry=registry,
         memory=memory,
         journal=journal,
@@ -55,6 +58,9 @@ def build_agent(settings: Settings, confirmer: Confirmer = ask_user, memory=None
         audit=AuditLog(settings.data_dir / "audit.jsonl"),
         limits=Limits(settings.agent_max_steps, settings.agent_max_input_tokens),
     )
+    routines.bind(agent)
+    agent.routines = routines
+    return agent
 
 
 def build_session(
@@ -64,7 +70,31 @@ def build_session(
 
     memory = build_memory(settings) if use_memory else None
     agent = build_agent(settings, confirmer, memory)
-    return Session(agent, FastPath(app_resolver=INDEX.confident) if fast else None)
+    store = agent.routines.store
+
+    def routine_name(spoken: str) -> str | None:
+        found = store.find(spoken)
+        return found.name if found else None
+
+    fast_path = FastPath(app_resolver=INDEX.confident, routine_resolver=routine_name) if fast else None
+    return Session(agent, fast_path)
+
+
+def run_routine_headless(settings: Settings, name: str) -> int:
+    """`jarvis --routine NAME` (Task Scheduler): no LLM, no one to confirm, so risky steps are declined."""
+    from jarvis.llm.providers import MockProvider
+    from jarvis.orchestrator.policy import deny_all
+
+    # a routine never calls the model; the stub keeps a missing key or quota from stopping a schedule
+    agent = build_agent(settings, confirmer=deny_all, provider=MockProvider([]))
+    routine = agent.routines.store.find(name)
+    if routine is None:
+        print(f"no routine called {name!r}", file=sys.stderr)
+        return 1
+    agent.audit.write("request", text=f"scheduled routine {routine.name}", via="schedule")
+    result = agent.routines.run(routine)
+    print(result.output)
+    return 0 if result.ok else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -77,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-memory", action="store_true", help="no memory, tool retrieval or system index")
     parser.add_argument("--reindex", action="store_true", help="rebuild the app/file/project index now and exit")
     parser.add_argument("--health", action="store_true", help="check the LLM providers and exit")
+    parser.add_argument("--routine", help="run a saved routine without the LLM and exit (used by schedules)")
     parser.add_argument("--trace", action="store_true", help="print the step trace")
     args = parser.parse_args(argv)
     # Windows consoles default to cp1252; model output often has characters outside it (e.g. U+202F).
@@ -86,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = Settings.from_env()
     try:
+        if args.routine:
+            return run_routine_headless(settings, args.routine)
         if args.voice:
             from jarvis.voice.runtime import run_voice
 
