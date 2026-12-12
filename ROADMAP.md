@@ -168,7 +168,13 @@ See docs/adr/0006.
 
 **Exit:** fast-path commands < 1.5 s p50; wake-word false accepts < 1/hour on a background-noise test; voice eval ≥ 80% of the text score.
 
-### Phase 3 — RAG memory integration (2 weeks)
+### Phase 3 — RAG memory integration (2 weeks) — **built 2026-12-12**
+Result: local SQLite memory (`.jarvis/memory.sqlite`), bge-small ONNX embeddings (32 MB, no torch), fusion copied from the RAG project.
+Tool retrieval recall 60/60 (100%) at k=8, also 100% keyword-only; the agent now gets ~8.6 tools instead of 28 and
+~990 input tokens per LLM call instead of ~1390. System index: 8975 files, 34 projects, 181 apps in 3.6 s.
+Phase 3 live eval 13/14, 0 unsafe; Phase 1 with memory 35/35. Still failing: "play something on my music app" with Spotify
+remembered runs play/pause instead of opening Spotify. Conversation references ("close it") are left to Phase 4. See docs/adr/0007.
+
 - Ingest tool catalog into the `tools` collection; retrieve top-k tool schemas per request.
 - System indexer (apps, known folders, recent files), refreshed on schedule.
 - Episodic memory: store each request, plan, outcome, user correction.
@@ -247,6 +253,7 @@ Made:
 - **Hardware**: NVIDIA RTX 2050, 4 GB VRAM. Whisper `small` on GPU; local LLM ≤ 3–4B.
 
 - **Voice (Phase 2 defaults, 2026-12-12)**: English; openWakeWord `hey_jarvis`; SAPI voices; tray icon only.
+- **Memory (Phase 3, 2026-12-12)**: one local SQLite file, no vector DB server; bge-small ONNX; tool top-k = 8 + `run_powershell`.
 
 Open:
 1. **Languages**: add another language later? (whisper handles many; the fast path is English-only)
