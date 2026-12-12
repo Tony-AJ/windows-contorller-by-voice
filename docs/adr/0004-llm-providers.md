@@ -18,3 +18,6 @@ Groq's free tier also limits tokens per day, per model (200k for gpt-oss-120b). 
 and every call fell through to llama3.2, which is much worse at tool use. `LLM_FALLBACK_PROVIDER` and `LLM_FALLBACK_MODEL`
 now take comma-separated lists. The default chain is gpt-oss-120b, then gpt-oss-20b (separate quota, scored 19/20 on the
 Phase 4 suite), then llama3.2 in Docker.
+- Later the same day the 20b quota ran out as well. `qwen/qwen3.8-27b` (separate quota) was added before llama3.2.
+  It scored 9/15 on the Phase 5 suite alone. Its broken tool calls now fall through to the next model, and the agent
+  retries once with a hint when every model fails.
