@@ -13,9 +13,10 @@ HISTORY_TURNS = 6
 
 
 class Session:
-    def __init__(self, agent: Agent, fast_path: FastPath | None = None):
+    def __init__(self, agent: Agent, fast_path: FastPath | None = None, memory: Any = None):
         self.agent = agent
         self.fast_path = fast_path
+        self.memory = memory if memory is not None else agent.memory
         self.history: list[dict[str, Any]] = []
 
     def handle(self, text: str) -> TurnResult:
@@ -31,6 +32,11 @@ class Session:
                 result.stop_reason = f"provider_error: {exc.kind}: {exc}"
             result.via = "agent"
         result.total_ms = round((time.perf_counter() - started) * 1000, 1)
+        if self.memory is not None and not result.stop_reason.startswith("provider_error"):
+            try:
+                self.memory.record_turn(text, result)
+            except Exception as exc:  # memory must never break a turn
+                self.agent.audit.write("memory_error", error=f"{type(exc).__name__}: {exc}")
         self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": result.answer}]
         return result
 
