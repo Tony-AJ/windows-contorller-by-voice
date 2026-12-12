@@ -12,3 +12,9 @@ Groq: very low latency and a free tier, which matters for voice. Ollama: works o
 
 ## Consequences
 The small local model is noticeably worse at multi-step tool use. Offline mode will be limited to the fast path and simple single-tool requests.
+
+## Update 2026-12-12: fallback chain
+Groq's free tier also limits tokens per day, per model (200k for gpt-oss-120b). After a day of evals the 120b quota ran out
+and every call fell through to llama3.2, which is much worse at tool use. `LLM_FALLBACK_PROVIDER` and `LLM_FALLBACK_MODEL`
+now take comma-separated lists. The default chain is gpt-oss-120b, then gpt-oss-20b (separate quota, scored 19/20 on the
+Phase 4 suite), then llama3.2 in Docker.
