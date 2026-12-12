@@ -206,7 +206,8 @@ Status (2026-12-12): **in progress**. Built: UI Automation tools (read_window, c
 press_keys) and Windows OCR (read_screen), with no input in terminals or admin tools, no reading of password managers,
 no typing into password fields, and confirmation before final-sounding buttons. A 15-task suite runs against a test
 window (evals/ui_fixture.ps1), never the user's apps. First result 9/15 on qwen3.8-27b (both gpt-oss daily quotas were
-used up); 5 of the 6 misses were broken tool calls, now retried or passed to the next model. To do: rerun on gpt-oss,
+used up); after fixes 10/15 (67%), 0 unsafe, still mostly on qwen and llama3.2 (most misses: llama3.2 inventing
+tools; one repeat loop, now stopped after two repeats). To do: rerun on gpt-oss,
 Playwright browser control and a vision model (both need large downloads; waiting for approval). See docs/adr/0009.
 
 - UIA tree reader (pywinauto): click buttons and fill fields by accessible name.
@@ -217,6 +218,13 @@ Playwright browser control and a vision model (both need large downloads; waitin
 **Exit:** 15 in-app tasks (Settings toggles, Notepad, File Explorer, browser form) ≥ 70%.
 
 ### Phase 6 — Automation and routines (2 weeks)
+Status (2026-12-12): **built**. Live suite 8/10, then the 2 misses fixed (recording on the fast path, steps sent as
+JSON text parsed) and passing; 0 unsafe; mostly measured on llama3.2/qwen because the gpt-oss quota was used up. Named routines saved by description or recorded by
+demonstration, run by name (fast path) or paraphrase, plan confirmation once per run, Task Scheduler schedules
+(daily / weekdays / weekly / logon) that refuse routines needing confirmation, headless `jarvis --routine`, opt-in battery
+notice. A real Task Scheduler task was created, run and deleted without admin rights. Wi-Fi triggers and meeting
+reminders are not built yet. See docs/adr/0010.
+
 - Named routines ("work mode" = open apps, snap layout, Do Not Disturb, playlist).
 - Scheduled and event triggers (Task Scheduler, on login, on Wi-Fi network).
 - Learn routine from demonstration: record actions, save as a graph routine node.
