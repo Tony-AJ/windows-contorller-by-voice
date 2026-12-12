@@ -23,6 +23,29 @@ EXAMPLES: dict[str, list[str]] = {
     "find_apps": ["what is the app called for photos", "is excel installed", "which editors do I have"],
     "close_app": ["close notepad", "quit chrome", "kill the frozen app", "exit spotify"],
     "list_windows": ["which windows are open", "what am I running on screen"],
+    "read_window": [
+        "what buttons are in this window",
+        "what does the dialog say",
+        "what's written in the name field",
+        "show me the options in settings",
+    ],
+    "click": ["click the save button", "press OK in the dialog", "tick the remember me box", "open the File menu"],
+    "type_into": [
+        "type hello world in notepad",
+        "write my address in the name field",
+        "fill in the search box with weather",
+    ],
+    "select_option": [
+        "choose green in the colour list",
+        "set the dropdown to English",
+        "pick large from the size menu",
+    ],
+    "press_keys": ["press control s", "hit enter", "press escape", "undo with ctrl z in word", "new tab"],
+    "read_screen": [
+        "read the text on my screen",
+        "what does this error message say",
+        "read what is in the game window",
+    ],
     "window_action": [
         "switch to chrome",
         "minimize this",
@@ -70,6 +93,7 @@ GROUPS = [
         "recent_files",
     ],  # fmt: skip
     ["open_app", "find_apps", "close_app", "list_windows", "window_action"],
+    ["read_window", "click", "type_into", "select_option", "press_keys", "read_screen", "list_windows"],
     ["volume", "brightness", "media_control"],
     ["remember", "forget", "recall_memory"],
     ["get_time", "system_status", "list_processes"],
