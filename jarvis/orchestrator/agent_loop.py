@@ -21,6 +21,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from jarvis.llm.providers import MalformedResponse
 from jarvis.orchestrator.audit import AuditLog
 from jarvis.orchestrator.policy import Confirmer, Decision, Policy, deny_all
 from jarvis.orchestrator.undo import UndoJournal
@@ -76,6 +77,10 @@ class TurnResult:
     memory: dict[str, Any] = field(default_factory=dict)
 
 
+MALFORMED_NOTE = (
+    "Your last tool call could not be parsed. Call one tool at a time, with the exact tool name and JSON arguments "
+    "that match its schema."
+)
 EMPTY_NOTE = "Your last reply was empty. Answer the user now in one or two sentences, based on the results above."
 ABSTAIN_NOTE = (
     "Several attempts failed. Stop calling tools. In one or two sentences tell the user what you could not do "
@@ -129,6 +134,7 @@ class Agent:
         failures = 0
         abstaining = False
         nudged = False
+        malformed_retry = False
         seen: dict[str, tuple[str, bool]] = {}  # call key -> (observation, ok): an identical call is not run twice
         self.audit.write("request", text=request)
 
@@ -138,7 +144,14 @@ class Agent:
                 result.answer = "That took more context than I am allowed; please split the request."
                 break
             started = time.perf_counter()
-            completion = self.provider.chat(messages, [] if abstaining else tools)
+            try:
+                completion = self.provider.chat(messages, [] if abstaining else tools)
+            except MalformedResponse:
+                if malformed_retry:
+                    raise
+                malformed_retry = True  # every provider produced a broken tool call: one more try with a hint
+                messages.append({"role": "system", "content": MALFORMED_NOTE})
+                continue
             result.input_tokens += completion.input_tokens
             result.output_tokens += completion.output_tokens
             result.providers_used.append(f"{completion.provider}/{completion.model}")
