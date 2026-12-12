@@ -173,11 +173,13 @@ class FastPath:
 
     def _open(self, t: str) -> FastMatch | None:
         m = re.fullmatch(
-            r"(?:open|launch|start|run|bring up|fire up)(?: up)? (?:the |my )?(.+?)(?: app| application| program)?", t
+            r"(?:open|launch|start|run|bring up|fire up)(?: up)? (the |my )?(.+?)( app| application| program)?", t
         )
         if not m:
             return None
-        target = m.group(1).strip()
+        mine, target, app_word = m.group(1) == "my ", m.group(2).strip(), bool(m.group(3))
+        if mine and app_word:
+            return None  # "my music app" refers to a remembered preference: the agent has memory, the fast path not
         settings = re.fullmatch(r"(.+?) settings|settings for (.+)", target)
         if settings or target == "settings":
             name = (settings.group(1) or settings.group(2)) if settings else "home"
@@ -188,7 +190,7 @@ class FastPath:
         if re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|in|ai|co|app|edu|gov)(?:/\S*)?", target):
             return FastMatch("open_url", {"url": target}, "url")
         folder = target.removesuffix(" folder")
-        if folder in ALIASES and folder != "home":
+        if folder in ALIASES and folder != "home" and not app_word:
             return FastMatch("open_path", {"path": folder}, "folder")
         if self.app_resolver is not None and self.app_resolver(target):
             return FastMatch("open_app", {"name": target}, "open_app")
