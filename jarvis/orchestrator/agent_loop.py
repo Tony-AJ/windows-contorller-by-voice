@@ -56,6 +56,8 @@ class TurnResult:
     input_tokens: int = 0
     output_tokens: int = 0
     providers_used: list[str] = field(default_factory=list)
+    via: str = "agent"  # agent | fast
+    total_ms: float = 0.0
 
 
 def _estimate_tokens(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> int:
@@ -121,7 +123,7 @@ class Agent:
                     observation = f"Already done with the same arguments. Result was: {seen[key]}"
                     outcome = {"decision": "repeat", "ok": True}
                 else:
-                    observation, outcome = self._execute(call.name, call.arguments)
+                    observation, outcome = self.execute(call.name, call.arguments)
                     seen[key] = observation
                 record = {"tool": call.name, "arguments": call.arguments, **outcome}
                 trace["calls"].append(record)
@@ -138,7 +140,8 @@ class Agent:
         )
         return result
 
-    def _execute(self, name: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    def execute(self, name: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        """Validate, gate, confirm, run, audit and journal one tool call. Used by the loop and the fast path."""
         tool = self.registry.get(name)
         if tool is None:
             self.audit.write("tool_unknown", tool=name, arguments=args)

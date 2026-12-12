@@ -156,7 +156,12 @@ Found: Groq free tier allows 8,000 tokens/min and each request is ~1,400 tokens 
 
 **Exit:** 30-task eval suite ≥ 85% success, zero unconfirmed tier-2+ actions.
 
-### Phase 2 — Voice loop (2 weeks)
+### Phase 2 — Voice loop (2 weeks) — **built 2026-12-12, needs real-voice testing**
+Result: wake word, end-of-speech detection, faster-whisper `base` on CPU, Windows voices with ~94 ms interruption, spoken yes/no,
+fast path (15/35 commands without the LLM), tray icon, `jarvis --voice`. Voice eval (Windows voice into whisper): 34/35, 0 unsafe.
+Not yet measured with a real human voice and room noise. Decisions: English, openWakeWord, tray only (full UI choice deferred).
+See docs/adr/0006.
+
 - Wake word → VAD → faster-whisper → orchestrator → Piper/Kokoro.
 - Streaming TTS, barge-in (speech interrupts output), spoken confirmations.
 - Fast-path intents; tray icon with listening state.
@@ -241,10 +246,11 @@ Made:
 - **RAG**: standalone; copy from hybrid-rag-and-rlm, never edit or depend on it (2026-12-12).
 - **Hardware**: NVIDIA RTX 2050, 4 GB VRAM. Whisper `small` on GPU; local LLM ≤ 3–4B.
 
-Open (needed by Phase 2):
-1. **Languages**: English only, or English + another language?
-2. **Wake word**: openWakeWord (free, train "Jarvis") vs Porcupine (better accuracy, license).
-3. **UI**: PySide6 (faster to build) vs Tauri (nicer, adds a Rust/JS layer).
+- **Voice (Phase 2 defaults, 2026-12-12)**: English; openWakeWord `hey_jarvis`; SAPI voices; tray icon only.
+
+Open:
+1. **Languages**: add another language later? (whisper handles many; the fast path is English-only)
+2. **UI**: PySide6 vs Tauri for a full window (Phase 7); the tray covers Phase 2.
 
 ## 9. Main risks
 

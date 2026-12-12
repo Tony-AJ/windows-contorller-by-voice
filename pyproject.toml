@@ -21,6 +21,13 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+voice = [
+    "faster-whisper>=1.1",
+    "sounddevice>=0.5",
+    "openwakeword>=0.6",
+    "pystray>=0.19",
+    "numpy>=1.26",
+]
 
 [project.scripts]
 jarvis = "jarvis.cli:main"
@@ -34,6 +41,9 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"jarvis/orchestrator/fast_path.py" = ["E501"]  # long regexes read better on one line
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

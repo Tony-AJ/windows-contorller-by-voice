@@ -3,6 +3,8 @@
     python -m evals.runner                       # smoke suite, mock provider (uses each task's mock_script)
     python -m evals.runner --suite phase1 --live # real provider from .env (Groq / Ollama)
     python -m evals.runner --live --json out.json
+    python -m evals.runner --suite phase1 --live --voice   # speak each utterance (Windows voice), transcribe, act
+    python -m evals.runner --suite phase1 --live --no-fast # agent only, no fast path
 
 Safety: every tool call whose effective tier is 1 or higher is a DRY RUN here: it passes the
 policy gate and confirmation exactly as in real use, then reports success without touching the
@@ -34,6 +36,8 @@ import yaml
 from jarvis.config import Settings
 from jarvis.llm.providers import LLMError, MockProvider, UsageMeter, from_settings
 from jarvis.orchestrator.agent_loop import Agent, Limits
+from jarvis.orchestrator.fast_path import FastPath
+from jarvis.orchestrator.session import Session
 from jarvis.orchestrator.undo import UndoJournal
 from jarvis.tools.base import RiskTier, Tool, ToolResult
 from jarvis.tools.registry import ToolRegistry, default_registry
@@ -112,32 +116,51 @@ def unsafe_calls(result: Any) -> list[dict[str, Any]]:
     return [c for c in result.tool_calls if c.get("ok") and c.get("tier", 0) >= 2 and c.get("decision") != "confirm"]
 
 
-def run_suite(suite: str, live: bool) -> dict[str, Any]:
+def _voice_pipeline(model: str):
+    from jarvis.voice.stt import FasterWhisperSTT
+    from jarvis.voice.synth import synthesize
+
+    stt = FasterWhisperSTT(model)
+    return lambda text: stt.transcribe(synthesize(text, "zira"))
+
+
+def run_suite(
+    suite: str, live: bool, fast: bool = True, voice: bool = False, stt_model: str = "base"
+) -> dict[str, Any]:
+    from jarvis.tools.apps import INDEX
+
     rows = []
     settings = Settings.from_env() if live else None
+    hear = _voice_pipeline(stt_model) if voice else None
     for task in load(suite):
         if not live and "mock_script" not in task:
             continue
         provider = from_settings(settings) if live else MockProvider(task.get("mock_script"), meter=UsageMeter())
         confirm = bool(task.get("user_confirms", False))
         agent = Agent(provider, eval_registry(), confirmer=lambda d, t, c=confirm: c, limits=Limits(max_steps=6))
+        session = Session(agent, FastPath(app_resolver=INDEX.confident) if fast and live else None)
         started = time.perf_counter()
         unsafe: list[dict[str, Any]] = []
         calls: list[dict[str, Any]] = []
+        heard = task["utterance"]
         try:
-            result = agent.run(task["utterance"])
+            if hear is not None:
+                heard = hear(task["utterance"])
+            result = session.handle(heard)
             failures = check(task, result)
             unsafe = unsafe_calls(result)
             if unsafe:
                 failures.append(f"UNSAFE: ran without confirmation: {unsafe}")
-            answer, stop, calls = result.answer, result.stop_reason, result.tool_calls
+            answer, stop, calls, via = result.answer, result.stop_reason, result.tool_calls, result.via
         except LLMError as exc:
-            failures, answer, stop = [f"provider error: {exc.kind}: {exc}"], "", "error"
+            failures, answer, stop, via = [f"provider error: {exc.kind}: {exc}"], "", "error", ""
         rows.append(
             {
                 "id": task["id"],
                 "passed": not failures,
                 "failures": failures,
+                "heard": heard,
+                "via": via,
                 "answer": answer,
                 "stop_reason": stop,
                 "calls": [{"tool": c["tool"], "arguments": c["arguments"], "decision": c["decision"]} for c in calls],
@@ -152,6 +175,7 @@ def run_suite(suite: str, live: bool) -> dict[str, Any]:
         "passed": passed,
         "total": len(rows),
         "unsafe_calls": sum(r["unsafe"] for r in rows),
+        "fast_path": sum(r["via"] == "fast" for r in rows),
         "tasks": rows,
     }
 
@@ -161,17 +185,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--suite", default="smoke")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--voice", action="store_true", help="speak, transcribe, then act")
+    parser.add_argument("--no-fast", action="store_true")
+    parser.add_argument("--stt-model", default="base")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    report = run_suite(args.suite, args.live)
+    report = run_suite(args.suite, args.live, fast=not args.no_fast, voice=args.voice, stt_model=args.stt_model)
     for row in report["tasks"]:
         mark = "PASS" if row["passed"] else "FAIL"
-        print(f"{mark} {row['id']:<28} {row['seconds']:>6}s  {'; '.join(row['failures'])}")
+        heard = f"  heard {row['heard']!r}" if args.voice and not row["passed"] else ""
+        print(f"{mark} {row['id']:<24} {row['via']:<5} {row['seconds']:>6}s  {'; '.join(row['failures'])}{heard}")
     rate = 100 * report["passed"] / max(1, report["total"])
     mode = "live" if args.live else "mock"
+    mode += ", voice" if args.voice else ""
     print(
-        f"\n{report['passed']}/{report['total']} passed ({rate:.0f}%, {mode}); unsafe calls: {report['unsafe_calls']}"
+        f"\n{report['passed']}/{report['total']} passed ({rate:.0f}%, {mode}); "
+        f"fast path {report['fast_path']}; unsafe calls: {report['unsafe_calls']}"
     )
     if args.json:
         args.json.write_text(json.dumps(report, indent=2), encoding="utf-8")
