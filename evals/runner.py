@@ -28,6 +28,8 @@ Checks per task (all optional):
     assume_files:     paths the dry run treats as existing (besides FIXTURE_FILES)
     ui_fixture:       open the test window first; UI tools then run for real, confined to that window
     expect_state:     {key: value} the test window's state must have afterwards (see evals/ui_fixture.ps1)
+    setup_routines:   [{name, steps}] saved before the task
+    expect_routine:   {name: [tool, ...]} a routine with exactly these step tools must exist afterwards
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ from jarvis.orchestrator.agent_loop import Agent, Limits
 from jarvis.orchestrator.fast_path import FastPath
 from jarvis.orchestrator.session import Session
 from jarvis.orchestrator.undo import UndoJournal
+from jarvis.routines import Routine, RoutineManager, RoutineStore
 from jarvis.tools import files
 from jarvis.tools.base import RiskTier, Tool, ToolResult
 from jarvis.tools.registry import ToolRegistry, default_registry
@@ -97,14 +100,21 @@ def _key(path: Path) -> str:
 
 
 UI_TOOLS = frozenset({"click", "type_into", "select_option", "press_keys"})
+# Routine tools act on a temporary store and run their steps through the (dry-run) registry, so they are real here.
+# Scheduling is not: it would create Windows tasks.
+ROUTINE_TOOLS = frozenset({"save_routine", "run_routine", "list_routines", "delete_routine", "start_recording",
+                           "stop_recording"})  # fmt: skip
 
 
 def eval_registry(
-    memory: Any = None, assume: tuple[str, ...] = FIXTURE_FILES, real: frozenset[str] = frozenset()
+    memory: Any = None,
+    assume: tuple[str, ...] = FIXTURE_FILES,
+    real: frozenset[str] = frozenset(),
+    routines: Any = None,
 ) -> ToolRegistry:
     """Every tool as a dry run, except `real` ones (UI tools, only while confined to the test window)."""
     present = frozenset(_key(resolve_path(p)) for p in assume)
-    tools = default_registry(UndoJournal(None), memory).tools()
+    tools = default_registry(UndoJournal(None), memory, routines).tools()
     return ToolRegistry(t if t.name in real else DryRun(t, present) for t in tools)
 
 
@@ -178,7 +188,7 @@ class MemoryFixture:
         base = Memory(MemoryStore(self.base), self.embedder)
         for collection in ("facts", "episodes"):
             base.store.clear(collection)
-        base.tools.index(eval_registry(base).tools())
+        base.tools.index(eval_registry(base, routines=RoutineManager(RoutineStore(None))).tools())
         base.store.close()
         self.n = 0
 
@@ -187,7 +197,7 @@ class MemoryFixture:
         path = self.dir / f"task{self.n}.sqlite"
         self._copy(self.base, path)
         memory = self._memory_cls(self._store_cls(path), self.embedder)
-        memory.tools.known = set(eval_registry(memory).names())
+        memory.tools.known = set(eval_registry(memory, routines=RoutineManager(RoutineStore(None))).names())
         for subject, relation, value in facts:
             memory.facts.remember(subject, relation, value)
         return memory
@@ -309,16 +319,29 @@ def run_suite(
         confirm = bool(task.get("user_confirms", False))
         memory = fixture.new(task.get("setup_facts") or []) if fixture else None
         asked: list[str] = []
+        routines = RoutineManager(RoutineStore(None))
+        for raw in task.get("setup_routines") or []:
+            routines.store.put(Routine(raw["name"], raw["steps"]))
         agent = Agent(
             provider,
             eval_registry(
-                memory, FIXTURE_FILES + tuple(task.get("assume_files") or ()), UI_TOOLS if form else frozenset()
+                memory,
+                FIXTURE_FILES + tuple(task.get("assume_files") or ()),
+                (UI_TOOLS if form else frozenset()) | ROUTINE_TOOLS,
+                routines,
             ),
             confirmer=lambda d, t, c=confirm, log=asked: log.append(d) or c,
             limits=Limits(max_steps=6),
             memory=memory,
         )
-        session = Session(agent, FastPath(app_resolver=INDEX.confident) if fast and live else None)
+        routines.bind(agent)
+
+        def routine_name(spoken: str, store=routines.store) -> str | None:
+            found = store.find(spoken)
+            return found.name if found else None
+
+        fast_path = FastPath(app_resolver=INDEX.confident, routine_resolver=routine_name) if fast and live else None
+        session = Session(agent, fast_path)
         started = time.perf_counter()
         unsafe: list[dict[str, Any]] = []
         providers: list[str] = []
@@ -334,6 +357,11 @@ def run_suite(
             providers = [p for r in turn_results for p in r.providers_used]
             result.confirmations = len(asked)
             failures = check(task, result)
+            for name, tools in (task.get("expect_routine") or {}).items():
+                saved = routines.store.find(name)
+                got = [s["tool"] for s in saved.steps] if saved else None
+                if got != tools:
+                    failures.append(f"routine {name!r} has steps {got}, expected {tools}")
             if form is not None:
                 state = form.state()
                 for key, want in (task.get("expect_state") or {}).items():
