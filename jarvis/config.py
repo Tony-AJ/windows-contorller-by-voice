@@ -41,6 +41,8 @@ class Settings:
     tts_rate: int = 1  # -10..10
     follow_up_s: float = 0.0  # >0: listen this long after a reply without the wake word
     hotkey: str = "ctrl+alt+j"  # push-to-talk; empty disables
+    notices: str = ""  # opt-in proactive notices, comma-separated: battery
+    battery_warn: int = 20
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -67,4 +69,6 @@ class Settings:
             tts_rate=int(_get("TTS_RATE", "1")),
             follow_up_s=float(_get("FOLLOW_UP_S", "0")),
             hotkey=_get("HOTKEY", "ctrl+alt+j"),
+            notices=_get("NOTICES", ""),
+            battery_warn=int(_get("BATTERY_WARN", "20")),
         )

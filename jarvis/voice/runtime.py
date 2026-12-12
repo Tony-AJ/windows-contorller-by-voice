@@ -65,6 +65,12 @@ def run_voice(settings: Settings, build_session, tray: bool = True, speak: bool 
             print(f"Push-to-talk off: {hotkey.error}.")
             hotkey = None
 
+    from jarvis import notices
+
+    notifier = notices.build(settings.notices, lambda text: tts.say(text), settings.battery_warn)
+    if notifier:
+        notifier.start()
+
     keys = f", or press {settings.hotkey}" if hotkey else ""
     print(f"Ready in {time.perf_counter() - t0:.1f} s (STT {transcriber.name}). Say 'Hey Jarvis'{keys}.")
     mic.start()
@@ -77,6 +83,8 @@ def run_voice(settings: Settings, build_session, tray: bool = True, speak: bool 
         tts.close()
         if hotkey:
             hotkey.stop()
+        if notifier:
+            notifier.stop()
         if icon:
             icon.stop()
     return 0
