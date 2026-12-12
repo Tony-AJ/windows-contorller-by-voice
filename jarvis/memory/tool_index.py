@@ -1,0 +1,127 @@
+"""Tool retrieval: send the model only the tools a request needs, not every schema.
+
+Each tool is indexed by its description and example phrases (vector + keyword). Tools
+are linked in the graph to related tools, so a request that matches one file tool also
+brings the other file tools a multi-step plan may need.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from jarvis.memory.fusion import FusionConfig, expand, rrf, score
+from jarvis.memory.store import MemoryStore
+
+COLLECTION = "tool_docs"
+ALWAYS = ("run_powershell",)  # catch-all for anything no typed tool covers
+
+EXAMPLES: dict[str, list[str]] = {
+    "get_time": ["what time is it", "what's the date today", "what day is it"],
+    "system_status": ["how much battery is left", "am I charging", "CPU and memory usage", "is the laptop plugged in"],
+    "list_processes": ["what is using my memory", "which programs are running", "top processes"],
+    "open_app": ["open notepad", "launch chrome", "start spotify", "run vs code", "open the calculator app"],
+    "find_apps": ["what is the app called for photos", "is excel installed", "which editors do I have"],
+    "close_app": ["close notepad", "quit chrome", "kill the frozen app", "exit spotify"],
+    "list_windows": ["which windows are open", "what am I running on screen"],
+    "window_action": [
+        "switch to chrome",
+        "minimize this",
+        "maximize the window",
+        "snap vs code to the left",
+        "show the desktop",
+        "bring up docker desktop",
+    ],  # fmt: skip
+    "volume": ["turn the volume up", "mute", "set volume to 30", "it's too loud", "make it quieter", "louder"],
+    "brightness": ["dim the screen", "brightness to 70", "screen is too bright", "make the display brighter"],
+    "media_control": ["pause the music", "next song", "skip this track", "previous track", "resume playback"],
+    "lock_screen": ["lock my computer", "lock the screen"],
+    "screenshot": ["take a screenshot", "capture the screen"],
+    "open_settings": ["open bluetooth settings", "show wifi settings", "display settings", "windows update"],
+    "open_url": ["open youtube", "search google for the weather", "go to github.com", "look this up online"],
+    "list_folder": ["what's in my downloads", "show files on the desktop", "list the documents folder"],
+    "search_files": ["find pdf files", "where is my resume", "search for photos from last week"],
+    "open_path": ["open the report pdf", "open my downloads folder", "show this file"],
+    "create_folder": ["create a folder called projects", "make a new directory on the desktop"],
+    "move_path": ["rename notes.txt to ideas.txt", "move the file to documents", "put this in a folder"],
+    "delete_path": ["delete old-draft.txt", "remove that file", "throw away the folder", "trash it"],
+    "run_powershell": ["how much disk space is free", "what is my ip address", "uptime", "installed programs"],
+    "undo_last": ["undo that", "put it back", "revert the last change"],
+    "remember": [
+        "remember that my manager is Priya",
+        "my favourite browser is firefox",
+        "note that I prefer dark mode",
+        "keep in mind the project is in documents",
+    ],  # fmt: skip
+    "forget": ["forget that", "forget what I said about my manager", "delete that memory"],
+    "recall_memory": ["what do you know about me", "what's my usual music app", "who is my manager"],
+    "find_file": ["open the notes file", "find the file called report", "where is budget.xlsx"],
+    "recent_files": ["what was I working on", "open the document I edited yesterday", "my recent files"],
+}
+
+GROUPS = [
+    [
+        "list_folder",
+        "search_files",
+        "open_path",
+        "create_folder",
+        "move_path",
+        "delete_path",
+        "find_file",
+        "recent_files",
+    ],  # fmt: skip
+    ["open_app", "find_apps", "close_app", "list_windows", "window_action"],
+    ["volume", "brightness", "media_control"],
+    ["remember", "forget", "recall_memory"],
+    ["get_time", "system_status", "list_processes"],
+]
+
+
+class ToolSelector:
+    def __init__(self, store: MemoryStore, embedder: Any = None, top_k: int = 10):
+        self.store = store
+        self.embedder = embedder
+        self.config = FusionConfig(top_k=top_k, max_depth=1, alpha=0.7, beta=0.35, gamma=0.1)
+        self.known: set[str] = set()
+
+    def index(self, tools: list[Any]) -> int:
+        """(Re)index tool docs. Cheap: ~150 short texts."""
+        self.store.clear(COLLECTION)
+        docs: list[tuple[str, str, str]] = []  # (item id, tool name, text)
+        for tool in tools:
+            docs.append((f"doc:{tool.name}:desc", tool.name, f"{tool.name.replace('_', ' ')}: {tool.description}"))
+            for i, example in enumerate(EXAMPLES.get(tool.name, [])):
+                docs.append((f"doc:{tool.name}:{i}", tool.name, example))
+        vectors = self.embedder.embed([d[2] for d in docs]) if self.embedder else [None] * len(docs)
+        for (item_id, name, text), vec in zip(docs, vectors, strict=True):
+            self.store.upsert(COLLECTION, item_id, text, {"tool": name}, vec)
+        names = {t.name for t in tools}
+        for group in GROUPS:
+            members = [n for n in group if n in names]
+            for a in members:
+                for b in members:
+                    if a != b:
+                        self.store.add_edge(f"tool:{a}", "related", f"tool:{b}", 0.6)
+        self.known = names
+        return len(docs)
+
+    def _rank_tools(self, hits: list[tuple[str, float]]) -> list[str]:
+        order: list[str] = []
+        for item_id, _ in hits:
+            name = item_id.split(":")[1]
+            if name not in order:
+                order.append(name)
+        return order
+
+    def select(self, text: str, extra: str = "") -> list[str]:
+        query = f"{text} {extra}".strip()
+        keyword = self._rank_tools(self.store.search_keyword(COLLECTION, query, 40))
+        vector: list[str] = []
+        if self.embedder is not None:
+            vector = self._rank_tools(self.store.search_vector(COLLECTION, self.embedder.embed_query(query), 40))
+        seeds = {f"tool:{name}": s for name, s in rrf(vector[:12], keyword[:12]).items()}
+        ranked = score(expand(seeds, self.store.successors, self.config), self.config)
+        chosen = [c.id.removeprefix("tool:") for c in ranked if c.score > 0][: self.config.top_k]
+        for name in ALWAYS:
+            if name in self.known and name not in chosen:
+                chosen.append(name)
+        return [n for n in chosen if n in self.known]

@@ -23,11 +23,33 @@ def ask_user(description: str, tier: RiskTier) -> bool:
     return answer in ("y", "yes")
 
 
-def build_agent(settings: Settings, confirmer: Confirmer = ask_user) -> Agent:
+def build_memory(settings: Settings, log=print):
+    """Open local memory, index the tools, refresh the system index in the background when stale."""
+    from jarvis.memory.context import Memory
+    from jarvis.memory.embedder import try_load
+    from jarvis.tools import files
+    from jarvis.tools.apps import INDEX
+
+    embedder = try_load()
+    if embedder is None:
+        log("(memory: embedding model unavailable, using keyword search only)")
+    memory = Memory.open(settings.data_dir / "memory.sqlite", embedder)
+    files.SUGGEST = memory.system.find_files
+    if memory.system.is_stale():
+        log("(memory: indexing your apps, files and projects in the background)")
+        memory.system.build_in_background(INDEX.apps)
+    return memory
+
+
+def build_agent(settings: Settings, confirmer: Confirmer = ask_user, memory=None) -> Agent:
     journal = UndoJournal(settings.data_dir / "undo.jsonl")
+    registry = default_registry(journal, memory)
+    if memory is not None:
+        memory.tools.index(registry.tools())
     return Agent(
         provider=from_settings(settings),
-        registry=default_registry(journal),
+        registry=registry,
+        memory=memory,
         journal=journal,
         confirmer=confirmer,
         audit=AuditLog(settings.data_dir / "audit.jsonl"),
@@ -35,10 +57,14 @@ def build_agent(settings: Settings, confirmer: Confirmer = ask_user) -> Agent:
     )
 
 
-def build_session(settings: Settings, confirmer: Confirmer = ask_user, fast: bool = True) -> Session:
+def build_session(
+    settings: Settings, confirmer: Confirmer = ask_user, fast: bool = True, use_memory: bool = True
+) -> Session:
     from jarvis.tools.apps import INDEX
 
-    return Session(build_agent(settings, confirmer), FastPath(app_resolver=INDEX.confident) if fast else None)
+    memory = build_memory(settings) if use_memory else None
+    agent = build_agent(settings, confirmer, memory)
+    return Session(agent, FastPath(app_resolver=INDEX.confident) if fast else None)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -48,6 +74,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-tray", action="store_true", help="voice mode without the tray icon")
     parser.add_argument("--no-speech", action="store_true", help="voice mode: print replies instead of speaking")
     parser.add_argument("--no-fast", action="store_true", help="send everything to the LLM (no fast path)")
+    parser.add_argument("--no-memory", action="store_true", help="no memory, tool retrieval or system index")
+    parser.add_argument("--reindex", action="store_true", help="rebuild the app/file/project index now and exit")
     parser.add_argument("--health", action="store_true", help="check the LLM providers and exit")
     parser.add_argument("--trace", action="store_true", help="print the step trace")
     args = parser.parse_args(argv)
@@ -63,11 +91,21 @@ def main(argv: list[str] | None = None) -> int:
 
             return run_voice(
                 settings,
-                lambda confirmer: build_session(settings, confirmer, fast=not args.no_fast),
+                lambda confirmer: build_session(
+                    settings, confirmer, fast=not args.no_fast, use_memory=not args.no_memory
+                ),
                 tray=not args.no_tray,
                 speak=not args.no_speech,
             )
-        session = build_session(settings, fast=not args.no_fast)
+        if args.reindex:
+            from jarvis.memory.context import Memory
+            from jarvis.memory.embedder import try_load
+            from jarvis.tools.apps import INDEX
+
+            stats = Memory.open(settings.data_dir / "memory.sqlite", try_load()).system.build(INDEX.apps())
+            print(json.dumps(stats))
+            return 0
+        session = build_session(settings, fast=not args.no_fast, use_memory=not args.no_memory)
     except LLMError as exc:
         print(f"LLM not configured: {exc}", file=sys.stderr)
         return 2
@@ -80,7 +118,13 @@ def main(argv: list[str] | None = None) -> int:
         result = session.handle(text)
         print(f"Jarvis: {result.answer}")
         if args.trace:
-            trace = {"via": result.via, "ms": result.total_ms, "stop": result.stop_reason, "steps": result.steps}
+            trace = {
+                "via": result.via,
+                "ms": result.total_ms,
+                "stop": result.stop_reason,
+                "memory": result.memory,
+                "steps": result.steps,
+            }
             print(json.dumps(trace, indent=2, default=str))
 
     if args.request:
