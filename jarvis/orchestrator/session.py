@@ -12,6 +12,15 @@ from jarvis.orchestrator.fast_path import FastPath
 HISTORY_TURNS = 6
 
 
+def actions_note(result: TurnResult) -> str:
+    """What the turn did, for later references ("close it", "do that again"). Kept out of the reply text."""
+    done = []
+    for c in result.tool_calls[-6:]:
+        args = ", ".join(f"{k}={v!r}" for k, v in c["arguments"].items())
+        done.append(f"{c['tool']}({args}) {'ok' if c.get('ok') else c.get('decision', 'failed')}")
+    return "Tools used in the previous turn: " + "; ".join(done) if done else ""
+
+
 class Session:
     def __init__(self, agent: Agent, fast_path: FastPath | None = None, memory: Any = None):
         self.agent = agent
@@ -26,7 +35,7 @@ class Session:
             result = self._run_fast(text, match)
         else:
             try:
-                result = self.agent.run(text, self.history[-2 * HISTORY_TURNS :])
+                result = self.agent.run(text, self.recent_history())
             except LLMError as exc:  # spoken and printed instead of crashing the voice loop
                 result = TurnResult(request=text, answer="I can't reach the language model right now.")
                 result.stop_reason = f"provider_error: {exc.kind}: {exc}"
@@ -38,7 +47,15 @@ class Session:
             except Exception as exc:  # memory must never break a turn
                 self.agent.audit.write("memory_error", error=f"{type(exc).__name__}: {exc}")
         self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": result.answer}]
+        note = actions_note(result)
+        if note:
+            self.history.append({"role": "system", "content": note})
         return result
+
+    def recent_history(self) -> list[dict[str, Any]]:
+        """The last HISTORY_TURNS turns, cut at a user message so a turn is never split."""
+        starts = [i for i, m in enumerate(self.history) if m["role"] == "user"]
+        return self.history[starts[-HISTORY_TURNS] :] if len(starts) > HISTORY_TURNS else list(self.history)
 
     def _run_fast(self, text: str, match) -> TurnResult:
         self.agent.audit.write("request", text=text, via="fast_path", intent=match.intent)
