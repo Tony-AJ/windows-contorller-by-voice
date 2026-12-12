@@ -11,7 +11,8 @@ from jarvis.voice.assistant import State, VoiceAssistant
 from jarvis.voice.audio import FRAME
 from jarvis.voice.confirm import VoiceConfirmer, is_yes
 from jarvis.voice.endpoint import EndpointConfig, Endpointer
-from jarvis.voice.stt import clean
+from jarvis.voice.hotkey import parse as parse_hotkey
+from jarvis.voice.stt import clean, confident, strip_wake
 from jarvis.voice.tts import NullTTS, speakable
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
@@ -249,3 +250,61 @@ def test_wake_word_fires_on_hey_jarvis():
         hits += any(wake.detect(audio[i : i + FRAME]) for i in range(0, len(audio) - FRAME, FRAME))
         wake.reset()
     assert hits >= 1, "synthetic 'Hey Jarvis' never woke the model"
+
+
+@pytest.mark.parametrize(
+    "heard, command",
+    [
+        ("Hey Jarvis, lock my computer.", "Lock my computer."),
+        ("hey jarvis set the volume to 30", "Set the volume to 30"),
+        ("Jarvis: take a screenshot", "Take a screenshot"),
+        ("OK Jarvis, mute.", "Mute."),
+        ("Open Notepad.", "Open Notepad."),
+        ("thanks Jarvis, that's all", "thanks Jarvis, that's all"),  # not a wake prefix
+        ("Jarvisville weather", "Jarvisville weather"),
+    ],
+)
+def test_strip_wake_phrase(heard, command):
+    assert strip_wake(heard) == command
+
+
+def test_clean_on_wake_phrase_alone_is_empty():
+    assert clean("Hey Jarvis.") == ""
+
+
+def test_low_confidence_segments_dropped():
+    # values measured on a real mic: speech vs text Whisper invents from noise under the prompt
+    assert confident(SimpleNamespace(no_speech_prob=0.07, avg_logprob=-0.45))
+    assert not confident(SimpleNamespace(no_speech_prob=0.48, avg_logprob=-1.07))
+    assert not confident(SimpleNamespace(no_speech_prob=0.58, avg_logprob=-0.2))
+
+
+def test_hotkey_parse():
+    flags, vk = parse_hotkey("ctrl+alt+j")
+    assert vk == ord("J") and flags & 0x0002 and flags & 0x0001
+    assert parse_hotkey("f9")[1] == 0x78
+    for bad in ["j", "ctrl+", "hyper+j", "ctrl+alt+enter"]:
+        with pytest.raises(ValueError):
+            parse_hotkey(bad)
+
+
+def test_push_to_talk_acts_like_wake_word():
+    handled = []
+    a, wake, tts = make(
+        ["lock my computer"], lambda t: handled.append(t) or SimpleNamespace(answer="Done.", via="fast")
+    )
+    threading.Thread(target=a.request_wake).start()
+    time.sleep(0.05)
+    a.step(SILENCE)
+    assert a.state is State.LISTENING
+    speak_utterance(a)
+    wait_idle(a)
+    assert handled == ["lock my computer"]
+
+
+def test_push_to_talk_ignored_while_confirming():
+    a, wake, tts = make([], lambda t: None)
+    a.set_state(State.CONFIRMING)
+    a.request_wake()
+    a.step(SILENCE)
+    assert a.state is State.CONFIRMING
