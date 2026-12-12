@@ -494,8 +494,10 @@ def from_settings(settings: Any, transport: httpx.BaseTransport | None = None) -
     chain: list[Any] = []
     errors: list[str] = []
     specs = [(settings.llm_provider, settings.llm_model)]
-    if settings.llm_fallback_provider:
-        specs.append((settings.llm_fallback_provider, settings.llm_fallback_model))
+    # comma-separated, tried in order: e.g. "groq,ollama" with "openai/gpt-oss-20b,llama3.2:latest"
+    names = [n.strip() for n in settings.llm_fallback_provider.split(",") if n.strip()]
+    models = [m.strip() for m in settings.llm_fallback_model.split(",")]
+    specs += [(name, models[i] if i < len(models) else "") for i, name in enumerate(names)]
     for name, model in specs:
         try:
             chain.append(build(name, model, url(name), **common))
