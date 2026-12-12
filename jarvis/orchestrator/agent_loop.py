@@ -77,6 +77,10 @@ class TurnResult:
     memory: dict[str, Any] = field(default_factory=dict)
 
 
+STALLED_NOTE = (
+    "You already have the results above. Do not call tools again; answer the user now in one or two sentences."
+)
+MAX_REPEATS = 2  # identical calls answered from cache before the model must answer
 MALFORMED_NOTE = (
     "Your last tool call could not be parsed. Call one tool at a time, with the exact tool name and JSON arguments "
     "that match its schema."
@@ -118,6 +122,9 @@ class Agent:
         self.limits = limits or Limits()
         self.journal = journal
         self.memory = memory
+        self.on_action = None  # callback(name, args, outcome) after every executed call; routines record with it
+        self._depth = 0  # >0 while a tool (a routine) is running other tools
+        self._nested: list[dict[str, Any]] = []
 
     def run(self, request: str, history: list[dict[str, Any]] | None = None) -> TurnResult:
         result = TurnResult(request=request)
@@ -135,6 +142,8 @@ class Agent:
         abstaining = False
         nudged = False
         malformed_retry = False
+        repeats = 0
+        answering = False  # tools withheld because the model kept repeating itself
         seen: dict[str, tuple[str, bool]] = {}  # call key -> (observation, ok): an identical call is not run twice
         self.audit.write("request", text=request)
 
@@ -145,7 +154,7 @@ class Agent:
                 break
             started = time.perf_counter()
             try:
-                completion = self.provider.chat(messages, [] if abstaining else tools)
+                completion = self.provider.chat(messages, [] if abstaining or answering else tools)
             except MalformedResponse:
                 if malformed_retry:
                     raise
@@ -169,7 +178,7 @@ class Agent:
                 nudged = True  # some models stop with an empty message after tool results; ask once for the answer
                 messages.append({"role": "system", "content": EMPTY_NOTE})
                 continue
-            if not completion.tool_calls or abstaining:
+            if not completion.tool_calls or abstaining or answering:
                 result.answer = completion.text.strip()
                 result.stop_reason = (
                     "abstained" if abstaining else "asked" if is_question(result.answer) else "answered"
@@ -184,6 +193,7 @@ class Agent:
                     observation = f"Already done with the same arguments. Result was: {previous}"
                     outcome = {"decision": "repeat", "ok": was_ok}
                     failures += 0 if was_ok else 1  # retrying a failed call unchanged is a failure too
+                    repeats += 1
                 else:
                     observation, outcome = self.execute(call.name, call.arguments, approved.get(call.id))
                     seen[key] = (observation, bool(outcome.get("ok")))
@@ -192,12 +202,16 @@ class Agent:
                 record = {"tool": call.name, "arguments": call.arguments, **outcome}
                 trace["calls"].append(record)
                 result.tool_calls.append(record)
+                result.tool_calls.extend(self.drain_nested())  # a routine's steps count as this turn's calls
                 messages.append(
                     {"role": "tool", "tool_call_id": call.id, "content": wrap_observation(call.name, observation)}
                 )
             if failures >= self.limits.max_failures and not abstaining:
                 abstaining = True
                 messages.append({"role": "system", "content": ABSTAIN_NOTE})
+            elif repeats >= MAX_REPEATS and not (abstaining or answering):
+                answering = True
+                messages.append({"role": "system", "content": STALLED_NOTE})
         else:
             result.stop_reason = "max_steps"
             result.answer = "I could not finish that within my step limit."
@@ -234,7 +248,23 @@ class Agent:
         """Validate, gate, confirm, run, verify, audit and journal one tool call. Used by the loop and the fast path.
 
         `preapproved` is the user's answer to a plan confirmation that covered this call (None: ask as usual).
+        Calls made by a tool while it runs (a routine's steps) are collected; see drain_nested.
         """
+        self._depth += 1
+        try:
+            observation, outcome = self._execute(name, args, preapproved)
+        finally:
+            self._depth -= 1
+        if self._depth > 0:
+            self._nested.append({"tool": name, "arguments": args, **outcome, "nested": True})
+        return observation, outcome
+
+    def drain_nested(self) -> list[dict[str, Any]]:
+        """Records of calls made inside the last tool call (e.g. a routine's steps), oldest first."""
+        out, self._nested = self._nested, []
+        return out
+
+    def _execute(self, name: str, args: dict[str, Any], preapproved: bool | None) -> tuple[str, dict[str, Any]]:
         tool = self.registry.get(name)
         if tool is None:
             self.audit.write("tool_unknown", tool=name, arguments=args)
@@ -283,6 +313,11 @@ class Agent:
             "tool_run", tool=name, arguments=args, tier=int(tier), ok=res.ok, output=res.output[:500], ms=ms,
             verify=problem,
         )  # fmt: skip
+        if res.ok and not problem and self.on_action is not None:
+            try:
+                self.on_action(name, args, {"decision": decision.value, "tier": int(tier), "ok": True})
+            except Exception as exc:  # an observer must not break the action
+                self.audit.write("on_action_error", error=f"{type(exc).__name__}: {exc}")
         if problem:
             return f"{res.output}\nVerification failed: {problem}.", {
                 "decision": "verify_failed",

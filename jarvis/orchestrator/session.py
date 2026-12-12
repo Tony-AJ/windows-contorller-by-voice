@@ -68,7 +68,8 @@ class Session:
         else:
             answer = observation.removeprefix("Error: ").removeprefix("Refused: ")
             answer = answer[:1].upper() + answer[1:]
-        result = TurnResult(request=text, answer=answer, stop_reason="answered", tool_calls=[record])
+        calls = [record, *self.agent.drain_nested()]  # a routine's steps, when the fast path ran one
+        result = TurnResult(request=text, answer=answer, stop_reason="answered", tool_calls=calls)
         result.steps.append({"step": 1, "text": "", "calls": [record], "fast_path": match.intent})
         result.via = "fast"
         self.agent.audit.write("turn_end", stop_reason="answered", answer=answer, via="fast_path")
