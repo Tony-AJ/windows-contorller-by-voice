@@ -159,7 +159,9 @@ Found: Groq free tier allows 8,000 tokens/min and each request is ~1,400 tokens 
 ### Phase 2 — Voice loop (2 weeks) — **built 2026-12-12, needs real-voice testing**
 Result: wake word, end-of-speech detection, faster-whisper `base` on CPU, Windows voices with ~94 ms interruption, spoken yes/no,
 fast path (15/35 commands without the LLM), tray icon, `jarvis --voice`. Voice eval (Windows voice into whisper): 34/35, 0 unsafe.
-Not yet measured with a real human voice and room noise. Decisions: English, openWakeWord, tray only (full UI choice deferred).
+Real-voice test (user's mic, 2026-12-12): commands went from 7/12 to 11/12 and word errors from 97% to 8% after a Whisper prompt
+(wake phrase + command words), a confidence filter and stripping "Hey Jarvis" from transcripts. Wake word caught 3/5, so a
+push-to-talk hotkey (Ctrl+Alt+J) was added. Decisions: English only, openWakeWord, tray only (full UI choice deferred).
 See docs/adr/0006.
 
 - Wake word → VAD → faster-whisper → orchestrator → Piper/Kokoro.

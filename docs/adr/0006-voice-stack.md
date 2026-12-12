@@ -29,3 +29,15 @@ Spoken confirmation: Jarvis asks "Should I ...? Say yes or no." Only a clear yes
 ## Consequences
 - Spoken file names are error-prone ("notes dot txt" becomes `notes.text`). Phase 3's file index should resolve names against real files.
 - SAPI voices sound robotic; a TTS upgrade is a contained change.
+
+## Update 2026-12-12: real-voice test
+- On the user's own voice, plain `base` Whisper got 1/12 transcripts word-perfect ("Hey, Doris, block my computer").
+  A decoder prompt with the wake phrase and command words fixed most of it (8/12 word-perfect, commands 11/12) at the same
+  speed (~0.6 s, beam 5). `small` was slightly better but 3x slower, so `base` stays.
+- The prompt makes Whisper invent text on noise; segments with no_speech_prob > 0.3 or avg_logprob < -0.9 are dropped
+  (measured margins: real speech <= 0.07 / >= -0.45, invented >= 0.48 / <= -1.07).
+- A leading "Hey Jarvis" is stripped from transcripts, because people say the wake phrase and command in one breath.
+- The wake word caught 3/5 tries, and the misses scored 0.13 to 0.16, so a lower threshold would not help. A global
+  push-to-talk hotkey (`HOTKEY`, default Ctrl+Alt+J, Win32 RegisterHotKey, no key logging) always works. A custom
+  verifier trained on the user's voice (openWakeWord supports this) is the next step if misses stay common.
+- `python -m evals.mic_test` tests with a real voice; `--replay <run>` re-scores saved recordings when STT changes.
