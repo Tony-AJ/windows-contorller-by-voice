@@ -153,6 +153,9 @@ class OpenPath(Tool):
     def describe_call(self, args: dict[str, Any]) -> str:
         return f"open {args.get('path')}"
 
+    def inputs(self, args: dict[str, Any]) -> list[str]:
+        return [args["path"]]
+
     def run(self, args: dict[str, Any]) -> ToolResult:
         path = resolve_path(args["path"])
         if not path.exists():
@@ -180,6 +183,10 @@ class CreateFolder(Tool):
             raise ToolError(f"{path} already exists")
         path.mkdir(parents=True)
         return ToolResult(True, f"Created {path}.", {"path": str(path)}, undo={"path": str(path)})
+
+    def verify(self, args: dict[str, Any], result: ToolResult) -> str | None:
+        path = Path(result.data["path"])
+        return None if path.is_dir() else f"{path} does not exist after creating it"
 
     def undo(self, undo: dict[str, Any]) -> ToolResult:
         path = Path(undo["path"])
@@ -212,6 +219,9 @@ class MovePath(Tool):
     def describe_call(self, args: dict[str, Any]) -> str:
         return f"move {args.get('source')} to {args.get('destination')}"
 
+    def inputs(self, args: dict[str, Any]) -> list[str]:
+        return [args["source"]]
+
     def run(self, args: dict[str, Any]) -> ToolResult:
         src = resolve_path(args["source"])
         dst = resolve_path(args["destination"])
@@ -225,6 +235,14 @@ class MovePath(Tool):
             raise ToolError(f"folder {dst.parent} does not exist")
         shutil.move(str(src), str(dst))
         return ToolResult(True, f"Moved to {dst}.", {"path": str(dst)}, undo={"from": str(dst), "to": str(src)})
+
+    def verify(self, args: dict[str, Any], result: ToolResult) -> str | None:
+        dst, src = Path(result.data["path"]), Path(result.undo["to"])
+        if not dst.exists():
+            return f"{dst} does not exist after the move"
+        if src.exists() and src.resolve() != dst.resolve():
+            return f"{src} is still there after the move"
+        return None
 
     def undo(self, undo: dict[str, Any]) -> ToolResult:
         src, dst = Path(undo["from"]), Path(undo["to"])
@@ -250,6 +268,9 @@ class DeletePath(Tool):
     def describe_call(self, args: dict[str, Any]) -> str:
         return f"move {args.get('path')} to the Recycle Bin"
 
+    def inputs(self, args: dict[str, Any]) -> list[str]:
+        return [args["path"]]
+
     def run(self, args: dict[str, Any]) -> ToolResult:
         from send2trash import send2trash
 
@@ -258,6 +279,10 @@ class DeletePath(Tool):
             raise missing(path)
         send2trash(str(path))
         return ToolResult(True, f"Moved {path.name} to the Recycle Bin.", {"path": str(path)})
+
+    def verify(self, args: dict[str, Any], result: ToolResult) -> str | None:
+        path = Path(result.data["path"])
+        return f"{path} still exists after deleting it" if path.exists() else None
 
 
 TOOLS = [ListFolder(), SearchFiles(), OpenPath(), CreateFolder(), MovePath(), DeletePath()]

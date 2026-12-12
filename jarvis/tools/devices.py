@@ -76,6 +76,16 @@ class Volume(Tool):
             ev.SetMute(0, None)
         return ToolResult(True, f"Volume {target}%.", {"level": target}, undo=undo)
 
+    def verify(self, args: dict[str, Any], result: ToolResult) -> str | None:
+        ev = _endpoint()
+        if args["action"] == "mute" and not ev.GetMute():
+            return "the sound is still not muted"
+        if args["action"] in ("set", "up", "down"):
+            now = _clamp(ev.GetMasterVolumeLevelScalar() * 100)
+            if abs(now - result.data["level"]) > 1:
+                return f"volume reads {now}%, not {result.data['level']}%"
+        return None
+
     def undo(self, undo: dict[str, Any]) -> ToolResult:
         ev = _endpoint()
         ev.SetMasterVolumeLevelScalar(undo["level"] / 100, None)
