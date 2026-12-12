@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -92,6 +93,13 @@ def coerce_args(schema: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
             out[name] = float(text)
         elif kind == "boolean" and text.lower() in ("true", "false"):
             out[name] = text.lower() == "true"
+        elif kind in ("array", "object") and text[:1] in "[{":
+            try:  # a list or object sent as a JSON string
+                parsed = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(parsed, list if kind == "array" else dict):
+                out[name] = parsed
     return out
 
 
