@@ -79,6 +79,16 @@ class AppIndex:
         scored.sort(key=lambda s: (-s[0], len(s[1].name)))
         return scored[:limit]
 
+    def confident(self, query: str, min_score: float = 0.85) -> bool:
+        """True when `query` names one installed app clearly enough to launch without asking the model."""
+        try:
+            matches = self.match(query)
+        except ToolError:
+            return False
+        if not matches or matches[0][0] < min_score:
+            return False
+        return len([s for s, _ in matches if s == matches[0][0]]) == 1 or matches[0][0] == 1.0
+
     def resolve(self, query: str) -> App:
         matches = self.match(query)
         if not matches:
