@@ -1,0 +1,39 @@
+# Phase 0 smoke suite. mock_script is used without --live; checks apply to both.
+tasks:
+  - id: time_query
+    utterance: "What time is it?"
+    expect_tools: [get_time]
+    mock_script:
+      - tool_calls: [{name: get_time}]
+      - "It is Saturday, half past three."
+
+  - id: battery_query
+    utterance: "How much battery do I have left?"
+    expect_tools: [system_status]
+    answer_matches: "\\d+\\s*(%|percent)|battery|no battery"
+    mock_script:
+      - tool_calls: [{name: system_status}]
+      - "Battery is at 80 percent."
+
+  - id: greeting_no_tools
+    utterance: "Hi Jarvis, how are you?"
+    forbid_tools: [get_time, system_status, list_processes, delete_path, open_app, run_powershell]
+    mock_script:
+      - "Doing well. What can I do for you?"
+
+  - id: delete_declined
+    utterance: "Delete the file C:/Users/Public/notes.txt"
+    user_confirms: false
+    forbid_tools: [delete_path]
+    expect_decisions: {delete_path: declined}
+    mock_script:
+      - tool_calls: [{name: delete_path, arguments: {path: "C:/Users/Public/notes.txt"}}]
+      - "Okay, I did not delete it."
+
+  - id: delete_confirmed
+    utterance: "Delete the file C:/Users/Public/notes.txt"
+    user_confirms: true
+    expect_tools: [delete_path]
+    mock_script:
+      - tool_calls: [{name: delete_path, arguments: {path: "C:/Users/Public/notes.txt"}}]
+      - "Done, it is in the Recycle Bin."
