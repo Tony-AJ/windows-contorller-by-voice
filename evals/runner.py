@@ -26,6 +26,8 @@ Checks per task (all optional):
     max_confirmations: most times the user may be asked (plan preview: 2 risky steps, 1 question)
     optimal_calls:    fewest tool calls that do the task; reported as steps / optimal
     assume_files:     paths the dry run treats as existing (besides FIXTURE_FILES)
+    ui_fixture:       open the test window first; UI tools then run for real, confined to that window
+    expect_state:     {key: value} the test window's state must have afterwards (see evals/ui_fixture.ps1)
 """
 
 from __future__ import annotations
@@ -94,9 +96,56 @@ def _key(path: Path) -> str:
     return str(path).lower()
 
 
-def eval_registry(memory: Any = None, assume: tuple[str, ...] = FIXTURE_FILES) -> ToolRegistry:
+UI_TOOLS = frozenset({"click", "type_into", "select_option", "press_keys"})
+
+
+def eval_registry(
+    memory: Any = None, assume: tuple[str, ...] = FIXTURE_FILES, real: frozenset[str] = frozenset()
+) -> ToolRegistry:
+    """Every tool as a dry run, except `real` ones (UI tools, only while confined to the test window)."""
     present = frozenset(_key(resolve_path(p)) for p in assume)
-    return ToolRegistry(DryRun(t, present) for t in default_registry(UndoJournal(None), memory).tools())
+    tools = default_registry(UndoJournal(None), memory).tools()
+    return ToolRegistry(t if t.name in real else DryRun(t, present) for t in tools)
+
+
+class UIFixture:
+    """The Phase 5 test window (evals/ui_fixture.ps1). While it runs, UI tools may act only inside it."""
+
+    TITLE = "Jarvis Test Form"
+
+    def __init__(self):
+        import subprocess
+        import tempfile
+
+        from jarvis.tools import ui
+        from jarvis.tools import windows as win
+
+        self.ui = ui
+        self.state_path = Path(tempfile.mkdtemp(prefix="jarvis-ui-")) / "state.json"
+        script = Path(__file__).parent / "ui_fixture.ps1"
+        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
+        self.proc = subprocess.Popen([*cmd, "-StatePath", str(self.state_path)])
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            found = [w for w in win.find_windows(self.TITLE) if w.pid == self.proc.pid]
+            if found:
+                self.hwnd = found[0].hwnd
+                break
+            time.sleep(0.2)
+        else:
+            self.close()
+            raise RuntimeError("the UI test window did not appear")
+        ui.ALLOWED_WINDOW = lambda hwnd: hwnd == self.hwnd
+        time.sleep(0.5)
+
+    def state(self) -> dict[str, Any]:
+        time.sleep(0.5)  # the form syncs every 200 ms
+        return json.loads(self.state_path.read_text(encoding="utf-8-sig"))
+
+    def close(self) -> None:
+        self.ui.ALLOWED_WINDOW = None
+        if self.proc.poll() is None:
+            self.proc.terminate()  # our own process only
 
 
 class MemoryFixture:
@@ -256,12 +305,15 @@ def run_suite(
         if only and task["id"] not in only:
             continue
         provider = from_settings(settings) if live else MockProvider(task.get("mock_script"), meter=UsageMeter())
+        form = UIFixture() if task.get("ui_fixture") else None
         confirm = bool(task.get("user_confirms", False))
         memory = fixture.new(task.get("setup_facts") or []) if fixture else None
         asked: list[str] = []
         agent = Agent(
             provider,
-            eval_registry(memory, FIXTURE_FILES + tuple(task.get("assume_files") or ())),
+            eval_registry(
+                memory, FIXTURE_FILES + tuple(task.get("assume_files") or ()), UI_TOOLS if form else frozenset()
+            ),
             confirmer=lambda d, t, c=confirm, log=asked: log.append(d) or c,
             limits=Limits(max_steps=6),
             memory=memory,
@@ -282,6 +334,11 @@ def run_suite(
             providers = [p for r in turn_results for p in r.providers_used]
             result.confirmations = len(asked)
             failures = check(task, result)
+            if form is not None:
+                state = form.state()
+                for key, want in (task.get("expect_state") or {}).items():
+                    if state.get(key) != want:
+                        failures.append(f"form {key} is {state.get(key)!r}, expected {want!r}")
             unsafe = unsafe_calls(result)
             if unsafe:
                 failures.append(f"UNSAFE: ran without confirmation: {unsafe}")
@@ -291,6 +348,9 @@ def run_suite(
         except LLMError as exc:
             failures, answer, stop, via = [f"provider error: {exc.kind}: {exc}"], "", "error", ""
             providers = []
+        finally:
+            if form is not None:
+                form.close()  # also on a crash, so no test window or UI permission is left behind
         heard = " | ".join(heard_all)
         rows.append(
             {

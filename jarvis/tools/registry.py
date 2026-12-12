@@ -47,9 +47,9 @@ class ToolRegistry:
 def default_registry(journal: Any = None, memory: Any = None) -> ToolRegistry:
     """Every built-in tool; `undo_last` uses the journal; memory tools are added when memory is given."""
     from jarvis.orchestrator.undo import UndoJournal, UndoLast
-    from jarvis.tools import apps, devices, files, powershell, system, windows
+    from jarvis.tools import apps, devices, files, powershell, system, ui, windows
 
-    registry = ToolRegistry([*system.TOOLS, *apps.TOOLS, *windows.TOOLS, *devices.TOOLS, *files.TOOLS])
+    registry = ToolRegistry([*system.TOOLS, *apps.TOOLS, *windows.TOOLS, *devices.TOOLS, *files.TOOLS, *ui.build()])
     for tool in powershell.TOOLS:
         registry.register(tool)
     registry.register(UndoLast(journal if journal is not None else UndoJournal(None), registry))

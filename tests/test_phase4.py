@@ -275,3 +275,28 @@ def test_repeating_a_failed_call_uses_up_the_budget():
     r = a.run("do the thing")
     assert r.stop_reason == "abstained"
     assert [c["decision"] for c in r.tool_calls].count("repeat") == 2
+
+
+def test_malformed_tool_call_retried_once_with_a_hint():
+    from jarvis.llm.providers import MalformedResponse
+
+    class Flaky:
+        name, model = "mock", "flaky"
+
+        def __init__(self, fails):
+            self.fails, self.requests = fails, []
+
+        def chat(self, messages, tools=None):
+            self.requests.append(list(messages))
+            if self.fails:
+                self.fails -= 1
+                raise MalformedResponse("bad tool call", "mock")
+            return MockProvider(["Done."], meter=UsageMeter()).chat(messages, tools)
+
+    flaky = Flaky(1)
+    r = Agent(flaky, ToolRegistry([Counter()])).run("hi")
+    assert r.answer == "Done." and "could not be parsed" in flaky.requests[-1][-1]["content"]
+    import pytest
+
+    with pytest.raises(MalformedResponse):
+        Agent(Flaky(2), ToolRegistry([Counter()])).run("hi")
