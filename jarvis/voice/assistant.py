@@ -74,6 +74,7 @@ class VoiceAssistant:
         self._confirm_slot: dict[str, Any] = {}
         self._confirm_ready = threading.Event()
         self._follow_until = 0.0
+        self._wake_request = threading.Event()
         self.timings: list[TurnTiming] = []
 
     # ---------------------------------------------------------------- control
@@ -84,6 +85,10 @@ class VoiceAssistant:
 
     def shutdown(self) -> None:
         self._stop.set()
+
+    def request_wake(self) -> None:
+        """Push-to-talk (hotkey, tray): acts like the wake word on the next audio frame, from any thread."""
+        self._wake_request.set()
 
     def run(self) -> None:
         self.log("Listening for 'Hey Jarvis'. Ctrl+C to quit.")
@@ -96,6 +101,11 @@ class VoiceAssistant:
 
     # ---------------------------------------------------------- state machine
     def step(self, frame: np.ndarray) -> None:
+        if self._wake_request.is_set():
+            self._wake_request.clear()
+            if self.state in (State.IDLE, State.BUSY):
+                self._on_wake()
+                return
         if self.state in (State.IDLE, State.BUSY):
             woke = self.wake.detect(frame)
             if woke:

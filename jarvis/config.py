@@ -40,6 +40,7 @@ class Settings:
     tts_voice: str = "zira"  # part of a Windows voice name: zira, hazel, david
     tts_rate: int = 1  # -10..10
     follow_up_s: float = 0.0  # >0: listen this long after a reply without the wake word
+    hotkey: str = "ctrl+alt+j"  # push-to-talk; empty disables
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -65,4 +66,5 @@ class Settings:
             tts_voice=_get("TTS_VOICE", "zira"),
             tts_rate=int(_get("TTS_RATE", "1")),
             follow_up_s=float(_get("FOLLOW_UP_S", "0")),
+            hotkey=_get("HOTKEY", "ctrl+alt+j"),
         )
