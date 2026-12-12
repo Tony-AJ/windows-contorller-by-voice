@@ -1,0 +1,70 @@
+"""Build and run the voice assistant from settings (`jarvis --voice`)."""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+
+from jarvis.config import Settings
+
+
+def chime() -> None:
+    import winsound
+
+    threading.Thread(target=winsound.Beep, args=(988, 90), daemon=True).start()
+
+
+def run_voice(settings: Settings, build_session, tray: bool = True, speak: bool = True) -> int:
+    """`build_session(confirmer)` returns a Session whose agent uses that confirmer."""
+    from jarvis.voice import stt as stt_mod
+    from jarvis.voice.assistant import VoiceAssistant
+    from jarvis.voice.audio import MicStream
+    from jarvis.voice.confirm import VoiceConfirmer
+    from jarvis.voice.endpoint import Endpointer, silero_vad
+    from jarvis.voice.tts import NullTTS, SapiTTS
+    from jarvis.voice.wake import WakeWord
+
+    t0 = time.perf_counter()
+    print("Loading voice models...")
+    transcriber = stt_mod.build(settings.stt_engine, settings.stt_model, os.environ.get("GROQ_API_KEY", ""))
+    tts = SapiTTS(settings.tts_voice, settings.tts_rate) if speak else NullTTS()
+    wake = WakeWord(threshold=settings.wake_threshold)
+    endpointer = Endpointer(silero_vad())
+    mic = MicStream()
+
+    holder: dict = {}
+    confirmer = VoiceConfirmer(
+        speak=lambda text: tts.say(text, block=True),
+        listen=lambda: holder["assistant"].listen_once(),
+    )
+    session = build_session(confirmer)
+    assistant = VoiceAssistant(
+        mic, wake, endpointer, transcriber, tts, session.handle, chime=chime, follow_up_s=settings.follow_up_s
+    )
+    holder["assistant"] = assistant
+
+    icon = None
+    if tray:
+        from jarvis.voice.tray import Tray
+
+        def pause(paused: bool) -> None:
+            assistant.paused = paused
+            if paused:
+                tts.stop()
+
+        icon = Tray(on_pause=pause, on_quit=assistant.shutdown).start()
+        assistant.on_state = icon.show
+
+    print(f"Ready in {time.perf_counter() - t0:.1f} s (STT {transcriber.name}).")
+    mic.start()
+    try:
+        assistant.run()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        mic.stop()
+        tts.close()
+        if icon:
+            icon.stop()
+    return 0
