@@ -256,7 +256,7 @@ Made:
 - **Memory (Phase 3, 2026-12-12)**: one local SQLite file, no vector DB server; bge-small ONNX; tool top-k = 8 + `run_powershell`.
 
 Open:
-1. **Languages**: add another language later? (whisper handles many; the fast path is English-only)
+1. ~~Languages~~: English only (decided 2026-12-12).
 2. **UI**: PySide6 vs Tauri for a full window (Phase 7); the tray covers Phase 2.
 
 ## 9. Main risks
