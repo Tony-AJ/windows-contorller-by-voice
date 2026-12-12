@@ -122,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
                 "via": result.via,
                 "ms": result.total_ms,
                 "stop": result.stop_reason,
+                "providers": result.providers_used,
+                "fallback_from": [s.get("fallback_from") for s in result.steps if s.get("fallback_from")],
                 "memory": result.memory,
                 "steps": result.steps,
             }
