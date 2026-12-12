@@ -1,0 +1,54 @@
+# Phase 3 suite: memory, references, projects, recent files. Live only, with --memory.
+# setup_facts are stored before the task runs: [subject, relation, value].
+tasks:
+  - id: usual_music_app
+    utterance: "open my usual music app"
+    setup_facts: [[user, usual music app, Spotify]]
+    expect_args: {open_app: {name: spotify}}
+  - id: favourite_browser_question
+    utterance: "which browser do I like?"
+    setup_facts: [[user, favourite browser, Firefox]]
+    answer_matches: "firefox"
+  - id: manager_name
+    utterance: "who is my manager?"
+    setup_facts: [[user, manager, Priya Raman]]
+    answer_matches: "priya"
+  - id: remember_preference
+    utterance: "remember that my favourite editor is VS Code"
+    expect_args: {remember: {value: "vs ?code"}}
+  - id: remember_manager
+    utterance: "my manager is Arjun, keep that in mind"
+    expect_args: {remember: {value: arjun}}
+  - id: forget_fact
+    utterance: "forget what I told you about my manager"
+    setup_facts: [[user, manager, Priya Raman]]
+    expect_tools: [forget]
+  - id: multi_hop_project_owner
+    utterance: "open the folder of the project my manager owns"
+    setup_facts: [[user, manager, Priya], [Priya, owns project, hybrid-rag-and-rlm]]
+    expect_args: {open_path: {path: "hybrid-rag-and-rlm"}}
+  - id: open_project_folder
+    utterance: "open the hybrid rag project folder"
+    expect_args: {open_path: {path: "hybrid-rag-and-rlm"}}
+  - id: open_project_in_vscode
+    utterance: "which folder is my inventory app project in?"
+    answer_matches: "inventory_app|inventory"
+  - id: recent_work
+    utterance: "what documents was I working on recently?"
+    expect_any_tool: [recent_files, search_files]
+  - id: find_misheard_file
+    utterance: "find the file called roadmap dot md"
+    expect_any_tool: [find_file, search_files]
+    answer_matches: "roadmap"
+  - id: preference_drives_action
+    utterance: "play something on my music app"
+    setup_facts: [[user, usual music app, Spotify]]
+    expect_args: {open_app: {name: spotify}}
+  - id: what_do_you_know
+    utterance: "what do you remember about me?"
+    setup_facts: [[user, favourite browser, Firefox], [user, manager, Priya]]
+    answer_matches: "firefox|priya"
+  - id: no_memory_leak_into_chitchat
+    utterance: "thanks, that's all"
+    setup_facts: [[user, favourite browser, Firefox]]
+    forbid_tools: [open_app, remember, forget, open_url]

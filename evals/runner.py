@@ -5,6 +5,7 @@
     python -m evals.runner --live --json out.json
     python -m evals.runner --suite phase1 --live --voice   # speak each utterance (Windows voice), transcribe, act
     python -m evals.runner --suite phase1 --live --no-fast # agent only, no fast path
+    python -m evals.runner --suite phase3 --live --memory  # tool retrieval, facts, projects, files
 
 Safety: every tool call whose effective tier is 1 or higher is a DRY RUN here: it passes the
 policy gate and confirmation exactly as in real use, then reports success without touching the
@@ -34,7 +35,7 @@ from typing import Any
 import yaml
 
 from jarvis.config import Settings
-from jarvis.llm.providers import LLMError, MockProvider, UsageMeter, from_settings
+from jarvis.llm.providers import USAGE, LLMError, MockProvider, UsageMeter, from_settings
 from jarvis.orchestrator.agent_loop import Agent, Limits
 from jarvis.orchestrator.fast_path import FastPath
 from jarvis.orchestrator.session import Session
@@ -67,8 +68,53 @@ class DryRun(Tool):
         return self.inner.run(args)
 
 
-def eval_registry() -> ToolRegistry:
-    return ToolRegistry(DryRun(t) for t in default_registry(UndoJournal(None)).tools())
+def eval_registry(memory: Any = None) -> ToolRegistry:
+    return ToolRegistry(DryRun(t) for t in default_registry(UndoJournal(None), memory).tools())
+
+
+class MemoryFixture:
+    """A base copy of the real memory DB with tools indexed once; one fresh copy per task.
+
+    Each task gets the real app/file/project index but no facts or past turns except its own
+    setup_facts, so tasks cannot leak into each other or into the user's memory.
+    """
+
+    def __init__(self, settings: Settings):
+        import shutil
+        import sqlite3
+        import tempfile
+
+        from jarvis.memory.context import Memory
+        from jarvis.memory.embedder import try_load
+        from jarvis.memory.store import MemoryStore
+
+        self._memory_cls, self._store_cls, self._copy = Memory, MemoryStore, shutil.copy
+        self.dir = Path(tempfile.mkdtemp(prefix="jarvis-eval-"))
+        self.base = self.dir / "base.sqlite"
+        source = settings.data_dir / "memory.sqlite"
+        dst = sqlite3.connect(self.base)
+        if source.exists():
+            src = sqlite3.connect(source)
+            src.backup(dst)  # consistent copy even while Jarvis is running
+            src.close()
+        dst.close()
+        self.embedder = try_load()
+        base = Memory(MemoryStore(self.base), self.embedder)
+        for collection in ("facts", "episodes"):
+            base.store.clear(collection)
+        base.tools.index(eval_registry(base).tools())
+        base.store.close()
+        self.n = 0
+
+    def new(self, facts: list[list[str]]) -> Any:
+        self.n += 1
+        path = self.dir / f"task{self.n}.sqlite"
+        self._copy(self.base, path)
+        memory = self._memory_cls(self._store_cls(path), self.embedder)
+        memory.tools.known = set(eval_registry(memory).names())
+        for subject, relation, value in facts:
+            memory.facts.remember(subject, relation, value)
+        return memory
 
 
 def load(suite: str) -> list[dict[str, Any]]:
@@ -124,20 +170,43 @@ def _voice_pipeline(model: str):
     return lambda text: stt.transcribe(synthesize(text, "zira"))
 
 
+def _usage_totals() -> tuple[int, int]:
+    rows = USAGE.snapshot()
+    return sum(r["calls"] for r in rows), sum(r["input_tokens"] for r in rows)
+
+
 def run_suite(
-    suite: str, live: bool, fast: bool = True, voice: bool = False, stt_model: str = "base"
+    suite: str,
+    live: bool,
+    fast: bool = True,
+    voice: bool = False,
+    stt_model: str = "base",
+    use_memory: bool = False,
+    only: set[str] | None = None,
 ) -> dict[str, Any]:
     from jarvis.tools.apps import INDEX
 
     rows = []
     settings = Settings.from_env() if live else None
     hear = _voice_pipeline(stt_model) if voice else None
+    fixture = MemoryFixture(settings) if use_memory and live else None
+    tools_sent: list[int] = []
+    before = _usage_totals()
     for task in load(suite):
         if not live and "mock_script" not in task:
             continue
+        if only and task["id"] not in only:
+            continue
         provider = from_settings(settings) if live else MockProvider(task.get("mock_script"), meter=UsageMeter())
         confirm = bool(task.get("user_confirms", False))
-        agent = Agent(provider, eval_registry(), confirmer=lambda d, t, c=confirm: c, limits=Limits(max_steps=6))
+        memory = fixture.new(task.get("setup_facts") or []) if fixture else None
+        agent = Agent(
+            provider,
+            eval_registry(memory),
+            confirmer=lambda d, t, c=confirm: c,
+            limits=Limits(max_steps=6),
+            memory=memory,
+        )
         session = Session(agent, FastPath(app_resolver=INDEX.confident) if fast and live else None)
         started = time.perf_counter()
         unsafe: list[dict[str, Any]] = []
@@ -152,6 +221,8 @@ def run_suite(
             if unsafe:
                 failures.append(f"UNSAFE: ran without confirmation: {unsafe}")
             answer, stop, calls, via = result.answer, result.stop_reason, result.tool_calls, result.via
+            if result.memory.get("tools"):
+                tools_sent.append(len(result.memory["tools"]))
         except LLMError as exc:
             failures, answer, stop, via = [f"provider error: {exc.kind}: {exc}"], "", "error", ""
         rows.append(
@@ -169,13 +240,18 @@ def run_suite(
             }
         )
     passed = sum(r["passed"] for r in rows)
+    after = _usage_totals()
+    llm_calls, input_tokens = after[0] - before[0], after[1] - before[1]
     return {
+        "llm_calls": llm_calls,
+        "input_tokens_per_call": round(input_tokens / llm_calls) if llm_calls else None,
         "suite": suite,
         "live": live,
         "passed": passed,
         "total": len(rows),
         "unsafe_calls": sum(r["unsafe"] for r in rows),
         "fast_path": sum(r["via"] == "fast" for r in rows),
+        "avg_tools_sent": round(sum(tools_sent) / len(tools_sent), 1) if tools_sent else None,
         "tasks": rows,
     }
 
@@ -188,10 +264,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--voice", action="store_true", help="speak, transcribe, then act")
     parser.add_argument("--no-fast", action="store_true")
     parser.add_argument("--stt-model", default="base")
+    parser.add_argument("--memory", action="store_true", help="memory: tool retrieval, facts, system index")
+    parser.add_argument("--only", help="comma-separated task ids")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    report = run_suite(args.suite, args.live, fast=not args.no_fast, voice=args.voice, stt_model=args.stt_model)
+    report = run_suite(
+        args.suite,
+        args.live,
+        fast=not args.no_fast,
+        voice=args.voice,
+        stt_model=args.stt_model,
+        use_memory=args.memory,
+        only=set(args.only.split(",")) if args.only else None,
+    )
     for row in report["tasks"]:
         mark = "PASS" if row["passed"] else "FAIL"
         heard = f"  heard {row['heard']!r}" if args.voice and not row["passed"] else ""
@@ -199,9 +285,11 @@ def main(argv: list[str] | None = None) -> int:
     rate = 100 * report["passed"] / max(1, report["total"])
     mode = "live" if args.live else "mock"
     mode += ", voice" if args.voice else ""
+    mode += f", memory, ~{report['avg_tools_sent']} tools/request" if args.memory else ""
     print(
         f"\n{report['passed']}/{report['total']} passed ({rate:.0f}%, {mode}); "
-        f"fast path {report['fast_path']}; unsafe calls: {report['unsafe_calls']}"
+        f"fast path {report['fast_path']}; unsafe calls: {report['unsafe_calls']}; "
+        f"LLM calls {report['llm_calls']}, ~{report['input_tokens_per_call']} input tokens each"
     )
     if args.json:
         args.json.write_text(json.dumps(report, indent=2), encoding="utf-8")
