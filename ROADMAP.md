@@ -202,6 +202,13 @@ model spreads over several steps are confirmed one by one; ambiguity detection i
 **Exit:** 20 multi-step tasks (e.g., "zip yesterday's screenshots and put them on the desktop") ≥ 75% success, average steps within 1.5× optimal.
 
 ### Phase 5 — UI automation and screen understanding (3 weeks)
+Status (2026-12-12): **in progress**. Built: UI Automation tools (read_window, click, type_into, select_option,
+press_keys) and Windows OCR (read_screen), with no input in terminals or admin tools, no reading of password managers,
+no typing into password fields, and confirmation before final-sounding buttons. A 15-task suite runs against a test
+window (evals/ui_fixture.ps1), never the user's apps. First result 9/15 on qwen3.8-27b (both gpt-oss daily quotas were
+used up); 5 of the 6 misses were broken tool calls, now retried or passed to the next model. To do: rerun on gpt-oss,
+Playwright browser control and a vision model (both need large downloads; waiting for approval). See docs/adr/0009.
+
 - UIA tree reader (pywinauto): click buttons and fill fields by accessible name.
 - OCR (Windows.Media.Ocr) for non-UIA apps.
 - Screenshot + vision model as last resort, with `untrusted.py` on everything read off screen.
