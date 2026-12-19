@@ -92,3 +92,38 @@ def test_fallback_last_error_propagates():
     bad = provider(lambda r: httpx.Response(401, text="no"))
     with pytest.raises(ProviderUnavailable):
         FallbackProvider([bad]).chat([{"role": "user", "content": "x"}])
+
+
+def _text_completion(text):
+    from jarvis.llm.providers import Completion
+
+    return Completion(text=text, provider="p", model="m")
+
+
+def test_recovers_qwen_xml_tool_call_written_as_text():
+    from jarvis.llm.providers import recover_text_calls
+
+    text = "<tool_call>\n<function=browser_click>\n<parameter=target>\nOpening hours\n</parameter>\n"
+    text += "</function>\n</tool_call>"
+    c = recover_text_calls(_text_completion(text), {"browser_click"})
+    assert c.text == "" and [(t.name, t.arguments) for t in c.tool_calls] == [
+        ("browser_click", {"target": "Opening hours"})
+    ]
+
+
+def test_recovers_json_tool_call_written_as_text():
+    from jarvis.llm.providers import recover_text_calls
+
+    c = recover_text_calls(_text_completion('{"name": "browser_read", "parameters": {}}'), {"browser_read"})
+    assert [(t.name, t.arguments) for t in c.tool_calls] == [("browser_read", {})]
+
+
+def test_text_recovery_leaves_answers_and_unoffered_tools_alone():
+    from jarvis.llm.providers import recover_text_calls
+
+    answer = recover_text_calls(_text_completion("The shop opens at 9."), {"browser_read"})
+    assert answer.tool_calls == [] and answer.text == "The shop opens at 9."
+    unknown = recover_text_calls(_text_completion('{"name": "delete_everything", "arguments": {}}'), {"browser_read"})
+    assert unknown.tool_calls == []
+    mixed = "Sure! <function=browser_read></function>"
+    assert recover_text_calls(_text_completion(mixed), {"browser_read"}).tool_calls == []
