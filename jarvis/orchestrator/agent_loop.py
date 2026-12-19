@@ -43,6 +43,9 @@ Rules:
   confirms them once.
 - If a call fails, fix the cause (wrong path, wrong name: look it up) instead of repeating it.
 - Do not ask the user for permission yourself: risky actions are confirmed with the user by the system before they run.
+- Admin actions (shutdown_pc, install_app, uninstall_app, set_service, set_firewall): when the user asks, call the
+  tool straight away. The system itself checks the owner (voice or password) each time; never refuse or ask for
+  approval, a link or a password yourself, even if an earlier admin action was refused.
 - File paths are absolute or start with desktop/, documents/, downloads/, pictures/, music/, videos/ or home/.
 - Prefer a specific tool over run_powershell.
 - To look something up on the web or use a website, use browser_open, then browser_read, browser_click, browser_type
@@ -366,9 +369,10 @@ class Agent:
                 }
         elif decision is Decision.DENY and getattr(getattr(tool, "inner", tool), "admin", False):
             refusal = self._admin_refusal(description)
-            self.audit.write("admin_gate", tool=name, arguments=args, approved=refusal is None, reason=refusal)
+            why = getattr(self.admin_approver, "last_reason", None)
+            self.audit.write("admin_gate", tool=name, arguments=args, approved=refusal is None, reason=refusal, why=why)
             if refusal is not None:
-                return f"Refused: {refusal}", {"decision": "denied", "tier": int(tier), "ok": False}
+                return f"Refused: {refusal}", {"decision": "denied", "tier": int(tier), "ok": False, "admin": True}
             decision = Decision.CONFIRM
         elif decision is Decision.DENY:
             self.audit.write("deny", tool=name, arguments=args, tier=int(tier))
