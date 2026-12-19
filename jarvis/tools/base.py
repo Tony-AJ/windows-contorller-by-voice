@@ -80,8 +80,12 @@ def coerce_args(schema: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
     """Fix unambiguous type slips some models make ("25" for 25, "true" for true). Anything else is left alone."""
     props: dict[str, Any] = schema.get("properties", {})
     required = set(schema.get("required", []))
+
     # {"": ""} from calls with no arguments; null for an optional argument means "not given"
-    out = {k: v for k, v in args.items() if str(k).strip() and not (v is None and k not in required)}
+    def absent(k: str, v: Any) -> bool:  # null, or "None"/"null" text, for an optional argument means "not given"
+        return k not in required and (v is None or (isinstance(v, str) and v.strip().lower() in ("none", "null")))
+
+    out = {k: v for k, v in args.items() if str(k).strip() and not absent(k, v)}
     for name, value in list(out.items()):
         kind = props.get(name, {}).get("type")
         if not isinstance(value, str):

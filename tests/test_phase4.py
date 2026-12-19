@@ -308,3 +308,8 @@ def test_repeating_a_successful_call_forces_an_answer():
     r = a.run("what level")
     assert r.answer == "Level is 5." and r.stop_reason == "answered"
     assert provider.requests[-1]["tools"] == []
+
+
+def test_none_text_for_optional_argument_is_dropped():
+    assert coerce_args(Counter.parameters, {"level": 3, "loud": "None"}) == {"level": 3}
+    assert coerce_args(Counter.parameters, {"level": "null"}) == {"level": "null"}  # required: left for validation
