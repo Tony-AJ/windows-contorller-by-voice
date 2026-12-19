@@ -45,6 +45,7 @@ class Settings:
     battery_warn: int = 20
     local_only: bool = False  # privacy: no cloud LLM or speech-to-text; nothing you say or see leaves the laptop
     confirm_from: str = "destructive"  # destructive (default) | reversible: also confirm every change
+    vision_model: str = "gemma4:e2b"  # local Ollama model that looks at screenshots; "off" disables
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -75,4 +76,5 @@ class Settings:
             battery_warn=int(_get("BATTERY_WARN", "20")),
             local_only=_get("LOCAL_ONLY", "0").lower() in ("1", "true", "yes", "on"),
             confirm_from=_get("CONFIRM_FROM", "destructive").lower(),
+            vision_model=_get("VISION_MODEL", "gemma4:e2b"),
         )
