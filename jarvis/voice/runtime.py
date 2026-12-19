@@ -27,7 +27,8 @@ def run_voice(settings: Settings, build_session, tray: bool = True, speak: bool 
 
     t0 = time.perf_counter()
     print("Loading voice models...")
-    transcriber = stt_mod.build(settings.stt_engine, settings.stt_model, os.environ.get("GROQ_API_KEY", ""))
+    engine = "local" if settings.local_only else settings.stt_engine  # privacy mode: audio never leaves the laptop
+    transcriber = stt_mod.build(engine, settings.stt_model, os.environ.get("GROQ_API_KEY", ""))
     tts = SapiTTS(settings.tts_voice, settings.tts_rate) if speak else NullTTS()
     wake = WakeWord(threshold=settings.wake_threshold)
     endpointer = Endpointer(silero_vad())
@@ -73,9 +74,21 @@ def run_voice(settings: Settings, build_session, tray: bool = True, speak: bool 
 
     keys = f", or press {settings.hotkey}" if hotkey else ""
     print(f"Ready in {time.perf_counter() - t0:.1f} s (STT {transcriber.name}). Say 'Hey Jarvis'{keys}.")
+    from jarvis import crash
+
+    crash_log = settings.data_dir / "crash.log"
+    crash.install(crash_log)
+
+    def restart_audio() -> None:  # a fresh input stream picks up a reconnected or changed microphone
+        mic.stop()
+        time.sleep(1.0)
+        mic.start()
+        endpointer.reset()
+        assistant.set_state(assistant.state.__class__.IDLE)
+
     mic.start()
     try:
-        assistant.run()
+        crash.supervise(assistant.run, restart_audio, crash_log, say=print)
     except KeyboardInterrupt:
         print()
     finally:

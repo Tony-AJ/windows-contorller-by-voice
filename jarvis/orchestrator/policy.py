@@ -33,6 +33,13 @@ class Policy:
     # Tier 3 needs the elevated broker (Phase 7); until it exists, system actions are refused.
     deny_from: RiskTier = RiskTier.SYSTEM
 
+    @classmethod
+    def from_setting(cls, confirm_from: str) -> Policy:
+        """CONFIRM_FROM can only make Jarvis stricter: 'reversible' confirms every change; anything else is default."""
+        if confirm_from.strip().lower() == "reversible":
+            return cls(confirm_from=RiskTier.REVERSIBLE)
+        return cls()
+
     def decide(self, tier: RiskTier) -> Decision:
         if tier >= self.deny_from:
             return Decision.DENY
