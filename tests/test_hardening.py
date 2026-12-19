@@ -71,3 +71,23 @@ def test_crash_record_never_raises(tmp_path):
 
     record(tmp_path / "x" / "crash.log", ValueError("boom"))
     assert "ValueError: boom" in (tmp_path / "x" / "crash.log").read_text(encoding="utf-8")
+
+
+def test_settings_file_keeps_comments_and_validates(tmp_path):
+    import pytest
+
+    from jarvis.settings_file import current, read_env, update_env
+
+    env = tmp_path / ".env"
+    env.write_text("# my settings\nGROQ_API_KEY=fake_key_for_tests_0123456789\nWAKE_THRESHOLD=0.5   # tune me\n", "utf-8")
+    assert current(env)["GROQ_API_KEY"] == ""  # never read back into the window
+    changed = update_env(env, {"WAKE_THRESHOLD": "0.35", "LOCAL_ONLY": "1", "GROQ_API_KEY": "", "NOTICES": "true"})
+    text = env.read_text("utf-8")
+    assert "WAKE_THRESHOLD=0.35   # tune me" in text and text.startswith("# my settings")
+    assert read_env(env)["GROQ_API_KEY"] == "fake_key_for_tests_0123456789"  # empty entry kept the key
+    assert read_env(env)["LOCAL_ONLY"] == "1" and read_env(env)["NOTICES"] == "battery"
+    assert set(changed) == {"WAKE_THRESHOLD", "LOCAL_ONLY", "NOTICES"}
+    for bad in ({"WAKE_THRESHOLD": "2"}, {"HOTKEY": "j"}, {"CONFIRM_FROM": "never"}, {"LLM_MODEL": "x\nEVIL=1"},
+                {"OLLAMA_BASE_URL": "http://evil"}, {"TTS_RATE": "loud"}):  # fmt: skip
+        with pytest.raises(ValueError):
+            update_env(env, bad)

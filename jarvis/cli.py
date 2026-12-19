@@ -108,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-memory", action="store_true", help="no memory, tool retrieval or system index")
     parser.add_argument("--reindex", action="store_true", help="rebuild the app/file/project index now and exit")
     parser.add_argument("--health", action="store_true", help="check the LLM providers and exit")
+    parser.add_argument("--settings", action="store_true", help="open the settings window")
     parser.add_argument("--startup", choices=["on", "off", "status"], help="start Jarvis (voice) at sign-in")
     parser.add_argument("--routine", help="run a saved routine without the LLM and exit (used by schedules)")
     parser.add_argument("--trace", action="store_true", help="print the step trace")
@@ -119,6 +120,12 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = Settings.from_env()
     try:
+        if args.settings:
+            from jarvis.config import ROOT
+            from jarvis.settings_ui import open_window
+
+            open_window(ROOT / ".env")
+            return 0
         if args.startup:
             from jarvis import startup
 

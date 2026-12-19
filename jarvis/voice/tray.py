@@ -42,6 +42,7 @@ class Tray:
         self._images = {key: _image(color) for key, color in COLORS.items()}
         menu = pystray.Menu(
             pystray.MenuItem("Pause listening", self._toggle, checked=lambda item: self._paused),
+            pystray.MenuItem("Settings...", self._settings),
             pystray.MenuItem("Quit Jarvis", self._quit),
         )
         self.icon = pystray.Icon("jarvis", self._images[State.IDLE], TITLES[State.IDLE], menu)
@@ -54,6 +55,14 @@ class Tray:
         key = "paused" if self._paused else state
         self.icon.icon = self._images[key]
         self.icon.title = TITLES[key]
+
+    def _settings(self, icon, item) -> None:
+        import subprocess
+
+        from jarvis.startup import launcher
+
+        # its own process: tkinter and the tray each want their own main loop
+        subprocess.Popen(f"{launcher()} --settings")
 
     def _toggle(self, icon, item) -> None:
         self._paused = not self._paused
