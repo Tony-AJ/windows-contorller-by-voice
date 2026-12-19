@@ -259,3 +259,28 @@ def test_prompt_tells_model_to_call_admin_tools():
     from jarvis.orchestrator.agent_loop import SYSTEM_PROMPT
 
     assert "shutdown_pc" in SYSTEM_PROMPT and "never refuse" in SYSTEM_PROMPT
+
+
+def test_voice_approver_beeps_and_asks_again_when_it_hears_nothing(tmp_path):
+    from jarvis.security.admin_gate import voice_approver
+
+    said, beeps, answers = [], [], iter(["", "yes"])
+    approver = voice_approver(
+        tmp_path,
+        speak=said.append,
+        listen_text=lambda: next(answers),
+        listen_audio=lambda: None,
+        log=lambda *_: None,
+        cue=lambda: beeps.append(1),
+    )
+    assert approver.confirm("restart the computer in 60 seconds")
+    assert len(beeps) == 2 and any("didn't hear" in s for s in said)
+
+
+def test_voice_approver_gives_up_after_two_silences(tmp_path):
+    from jarvis.security.admin_gate import voice_approver
+
+    approver = voice_approver(
+        tmp_path, speak=lambda *_: None, listen_text=lambda: "", listen_audio=lambda: None, log=lambda *_: None
+    )
+    assert not approver.confirm("restart the computer in 60 seconds")
