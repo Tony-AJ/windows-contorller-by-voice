@@ -57,3 +57,16 @@ def test_wrap_truncates():
 def test_smoke_suite_passes_on_mock():
     report = run_suite("smoke", live=False)
     assert report["passed"] == report["total"], report
+
+
+def test_slow_app_list_is_a_tool_error_not_a_crash(monkeypatch):
+    import subprocess
+
+    from jarvis.tools import apps
+
+    def slow(script, timeout_s=20.0, env=None):
+        raise subprocess.TimeoutExpired("powershell", timeout_s)
+
+    monkeypatch.setattr(apps, "run_powershell", slow)
+    index = apps.AppIndex()
+    assert index.confident("notepad") is False  # the fast path steps aside; the model handles it
