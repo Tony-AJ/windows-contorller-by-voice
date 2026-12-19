@@ -147,8 +147,11 @@ class Agent:
         limits: Limits | None = None,
         journal: UndoJournal | None = None,
         memory: Any = None,
+        admin_approver: Any = None,
     ):
         self.provider = provider
+        # description -> True once the owner said yes AND passed the admin gate (voice or password); None = no admin
+        self.admin_approver = admin_approver
         self.registry = registry
         self.policy = policy or Policy()
         self.confirmer = confirmer
@@ -323,6 +326,19 @@ class Agent:
         out, self._nested = self._nested, []
         return out
 
+    def _admin_refusal(self, description: str) -> str | None:
+        """None when the owner approved this admin action now; otherwise why not. Never approved inside a routine."""
+        if self.admin_approver is None:
+            return "admin actions need the owner's check, which is not available here."
+        if self._depth > 1:
+            return "admin actions cannot run as a step of another action."
+        try:
+            approved = bool(self.admin_approver(description))
+        except Exception as exc:  # a broken check must refuse, never allow
+            self.audit.write("admin_gate_error", error=f"{type(exc).__name__}: {exc}")
+            approved = False
+        return None if approved else "the owner did not approve this admin action."
+
     def _execute(self, name: str, args: dict[str, Any], preapproved: bool | None) -> tuple[str, dict[str, Any]]:
         tool = self.registry.get(name)
         if tool is None:
@@ -348,6 +364,12 @@ class Agent:
                     "tier": int(tier),
                     "ok": False,
                 }
+        elif decision is Decision.DENY and getattr(getattr(tool, "inner", tool), "admin", False):
+            refusal = self._admin_refusal(description)
+            self.audit.write("admin_gate", tool=name, arguments=args, approved=refusal is None, reason=refusal)
+            if refusal is not None:
+                return f"Refused: {refusal}", {"decision": "denied", "tier": int(tier), "ok": False}
+            decision = Decision.CONFIRM
         elif decision is Decision.DENY:
             self.audit.write("deny", tool=name, arguments=args, tier=int(tier))
             return "Refused: this action is not allowed.", {"decision": "denied", "tier": int(tier), "ok": False}
