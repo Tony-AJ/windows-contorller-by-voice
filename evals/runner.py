@@ -37,7 +37,7 @@ Checks per task (all optional):
                       "{site}" in utterances becomes its address
     expect_requests:  regexes each matching some request the shop received, e.g. "POST /order item=rain-jacket"
     forbid_requests:  regexes no request may match
-    max_steps:        the agent's step limit for this task (default 6; Jarvis itself allows 8)
+    max_steps:        the agent's step limit for this task (default: the same as real use, 8)
     expect_page:      regex the browser's final page (as browser_read shows it) must match
 """
 
@@ -387,7 +387,7 @@ def run_suite(
                 web.session if web else None,
             ),
             confirmer=lambda d, t, c=confirm, log=asked: log.append(d) or c,
-            limits=Limits(max_steps=int(task.get("max_steps", 6))),
+            limits=Limits(max_steps=int(task.get("max_steps", Limits().max_steps))),  # as in real use
             memory=memory,
         )
         routines.bind(agent)
