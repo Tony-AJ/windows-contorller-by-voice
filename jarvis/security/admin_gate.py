@@ -179,11 +179,15 @@ class AdminApprover:
         self.confirm = confirm
         self.out = out
 
+    last_reason: str | None = None  # why the last check ended as it did, for the audit log
+
     def __call__(self, description: str) -> bool:
         if not self.confirm(description):
+            self.last_reason = "the owner did not say yes"
             self.out("Admin action cancelled.")
             return False
         result = self.gate.verify()
+        self.last_reason = f"{result.method}: {result.detail}"
         self.out("Verified. Going ahead." if result.ok else "Not verified, so I will not do that.")
         return result.ok
 
