@@ -121,3 +121,16 @@ def test_allowed_url_restriction(home, site, monkeypatch):
 def test_missing_element_is_reported(home):
     with pytest.raises(ToolError, match="browser_read"):
         home["browser_click"].run({"target": "No such thing"})
+
+
+def test_browser_tools_travel_together_in_retrieval():
+    from jarvis.memory.store import MemoryStore
+    from jarvis.memory.tool_index import BROWSER, EXAMPLES, ToolSelector
+    from jarvis.tools.registry import default_registry
+
+    registry = default_registry()
+    assert all(name in registry.names() and name in EXAMPLES for name in BROWSER)
+    selector = ToolSelector(MemoryStore(), embedder=None, top_k=4)
+    selector.index(registry.tools())
+    chosen = selector.select("check the shop website for its opening hours")
+    assert set(BROWSER) <= set(chosen)

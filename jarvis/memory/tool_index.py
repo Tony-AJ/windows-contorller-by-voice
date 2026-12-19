@@ -75,12 +75,14 @@ EXAMPLES: dict[str, list[str]] = {
     "lock_screen": ["lock my computer", "lock the screen"],
     "screenshot": ["take a screenshot", "capture the screen"],
     "open_settings": ["open bluetooth settings", "show wifi settings", "display settings", "windows update"],
-    "open_url": ["open youtube", "search google for the weather", "go to github.com", "look this up online"],
+    "open_url": ["open youtube for me to watch", "show me github.com", "open gmail in my browser"],
     "browser_open": [
         "search the web and tell me the answer",
         "find out the price of a pixel phone online",
         "read the headlines on bbc news",
         "check the website for opening hours",
+        "go to the shop site and add it to the basket",
+        "look this up online",
     ],
     "browser_read": ["what does the web page say", "read this page to me", "summarise the website"],
     "browser_click": ["click the first search result", "click sign in on the website", "follow the next link"],
@@ -107,6 +109,8 @@ EXAMPLES: dict[str, list[str]] = {
     "recent_files": ["what was I working on", "open the document I edited yesterday", "my recent files"],
 }
 
+BROWSER = ("browser_open", "browser_read", "browser_click", "browser_type", "browser_select", "browser_back")
+
 GROUPS = [
     [
         "list_folder",
@@ -130,11 +134,15 @@ GROUPS = [
         "unschedule_routine",
     ],
     ["read_window", "click", "type_into", "select_option", "press_keys", "read_screen", "list_windows"],
-    ["browser_open", "browser_read", "browser_click", "browser_type", "browser_select", "browser_back"],
+    list(BROWSER),
     ["volume", "brightness", "media_control"],
     ["remember", "forget", "recall_memory"],
     ["get_time", "system_status", "list_processes"],
 ]
+
+
+# Tools useless apart: when retrieval picks one, all are sent (opening a page without reading it gets nowhere).
+BUNDLES = [BROWSER]
 
 
 class ToolSelector:
@@ -182,6 +190,12 @@ class ToolSelector:
         seeds = {f"tool:{name}": s for name, s in rrf(vector[:12], keyword[:12]).items()}
         ranked = score(expand(seeds, self.store.successors, self.config), self.config)
         chosen = [c.id.removeprefix("tool:") for c in ranked if c.score > 0][: self.config.top_k]
+        for bundle in BUNDLES:  # only when the request is clearly about the bundle: a top-2 tool is a member
+            lead = next((i for i, name in enumerate(chosen[:2]) if name in bundle), None)
+            if lead is not None:
+                rest = [name for name in chosen if name not in bundle]
+                members = [name for name in bundle if name in self.known]
+                chosen = (rest[:lead] + members + rest[lead:])[: max(self.config.top_k, len(members))]
         for name in ALWAYS:
             if name in self.known and name not in chosen:
                 chosen.append(name)
