@@ -308,3 +308,24 @@ def test_push_to_talk_ignored_while_confirming():
     a.request_wake()
     a.step(SILENCE)
     assert a.state is State.CONFIRMING
+
+
+def test_listen_audio_waits_longer_for_admin_answers_then_restores():
+    a, wake, tts = make([], lambda t: None)
+    a.set_state(State.BUSY)
+    usual = a.endpointer.cfg.no_speech_timeout_s
+    seen = {}
+
+    def worker():
+        seen["audio"] = a.listen_audio_once(timeout_s=0.1, no_speech_s=10.0)
+
+    t = threading.Thread(target=worker)
+    t.start()
+    end = time.time() + 2
+    while a.state is not State.CONFIRMING and time.time() < end:
+        time.sleep(0.01)
+    assert a.endpointer.cfg.no_speech_timeout_s == 10.0
+    speak_utterance(a)
+    t.join(30)
+    assert seen["audio"] is not None
+    assert a.endpointer.cfg.no_speech_timeout_s == usual

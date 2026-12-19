@@ -41,11 +41,23 @@ def run_voice(settings: Settings, build_session, tray: bool = True, speak: bool 
     )
     from jarvis.security.admin_gate import voice_approver
 
+    def admin_audio():
+        return holder["assistant"].listen_audio_once(no_speech_s=10.0)  # time to answer after the beep
+
+    def admin_text() -> str:
+        audio = admin_audio()
+        return holder["assistant"].stt.transcribe(audio) if audio is not None else ""
+
+    def admin_cue() -> None:
+        time.sleep(0.15)  # let Jarvis's own voice die away first
+        chime()
+
     admin = voice_approver(
         settings.data_dir,
         speak=lambda text: tts.say(text, block=True),
-        listen_text=lambda: holder["assistant"].listen_once(),
-        listen_audio=lambda: holder["assistant"].listen_audio_once(),
+        listen_text=admin_text,
+        listen_audio=admin_audio,
+        cue=admin_cue,
     )
     session = build_session(confirmer, admin)
     assistant = VoiceAssistant(
