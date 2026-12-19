@@ -112,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--update", action="store_true", help="update Jarvis from its git remote (fast-forward only)")
     parser.add_argument("--startup", choices=["on", "off", "status"], help="start Jarvis (voice) at sign-in")
     parser.add_argument("--routine", help="run a saved routine without the LLM and exit (used by schedules)")
+    parser.add_argument("--remind", metavar="ID", help="deliver a reminder now and exit (used by its scheduled task)")
     parser.add_argument("--trace", action="store_true", help="print the step trace")
     args = parser.parse_args(argv)
     # Windows consoles default to cp1252; model output often has characters outside it (e.g. U+202F).
@@ -138,6 +139,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.routine:
             return run_routine_headless(settings, args.routine)
+        if args.remind:
+            from jarvis import reminders
+
+            reminders.deliver(args.remind, reminders.ReminderStore(settings.data_dir / "reminders.json"))
+            return 0
         if args.voice:
             from jarvis.voice.runtime import run_voice
 
