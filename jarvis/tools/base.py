@@ -34,6 +34,8 @@ class Tool(ABC):
     description: str = ""
     parameters: dict[str, Any] = {"type": "object", "properties": {}, "required": []}
     risk: RiskTier = RiskTier.READ
+    # Tools withheld for the rest of a turn once this one has run: look-alikes the model might confuse it with.
+    supersedes: tuple[str, ...] = ()
 
     def risk_for(self, args: dict[str, Any]) -> RiskTier:
         """Tier for this call. May raise above `risk` for dangerous arguments; never lowers it."""

@@ -122,6 +122,23 @@ def test_identical_call_not_repeated():
     assert echo.runs == 1
 
 
+class Toggle(Tool):
+    name = "toggle"
+    description = "Change something."
+    risk = RiskTier.REVERSIBLE
+
+    def run(self, args):
+        return ToolResult(True, "changed")
+
+
+def test_reading_again_after_a_change_is_not_a_repeat():
+    echo = Echo()
+    script = [call("echo", text="page"), call("toggle"), call("echo", text="page"), call("echo", text="page"), "ok"]
+    r = agent(script, echo, Toggle()).run("x")
+    assert echo.runs == 2  # re-read after the change runs; the read right after that is a repeat
+    assert [c["decision"] for c in r.tool_calls][-1] == "repeat"
+
+
 def test_tool_crash_becomes_observation():
     r = agent([call("crashy"), "it failed"], Crashy()).run("x")
     assert r.tool_calls[0]["ok"] is False and r.answer == "it failed"
@@ -142,3 +159,25 @@ def test_audit_log_written(tmp_path):
 def test_limits_validated():
     with pytest.raises(ValueError):
         Limits(max_steps=0)
+
+
+def test_superseded_tools_are_withheld_after_their_replacement_runs():
+    class Newer(Tool):
+        name = "newer"
+        description = "Replaces echo."
+        supersedes = ("echo",)
+
+        def run(self, args):
+            return ToolResult(True, "ok")
+
+    seen_tools = []
+
+    class Spy(MockProvider):
+        def chat(self, messages, tools=None):
+            seen_tools.append(sorted(t["function"]["name"] for t in tools or []))
+            return super().chat(messages, tools)
+
+    a = Agent(Spy([call("newer"), "done"], meter=UsageMeter()), ToolRegistry([Echo(), Newer()]),
+              confirmer=lambda d, t: False)  # fmt: skip
+    a.run("x")
+    assert seen_tools == [["echo", "newer"], ["newer"]]
