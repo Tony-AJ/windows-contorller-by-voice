@@ -224,3 +224,38 @@ def test_uac_declined_is_reported(monkeypatch):
     monkeypatch.setattr(admin, "_run", lambda *a, **k: subprocess.CompletedProcess(a, 1223, "", ""))
     with pytest.raises(ToolError, match="declined"):
         admin.run_elevated("netsh.exe", ["advfirewall"])
+
+
+# ---- memory and logging after a refused admin check ------------------------------------------------------------
+
+
+def test_refused_admin_turns_are_not_remembered(tmp_path):
+    from types import SimpleNamespace
+
+    from jarvis.memory.context import Memory
+
+    memory = Memory.open(tmp_path / "m.sqlite")
+    refused = {"tool": "set_service", "arguments": {}, "ok": False, "decision": "denied", "admin": True}
+    memory.record_turn("stop the spooler", SimpleNamespace(tool_calls=[refused], answer="Refused.", via="agent"))
+    memory.record_turn("restart my laptop", SimpleNamespace(tool_calls=[], answer="I can't without admin approval."))
+    assert memory.store.count("episodes") == 0
+    memory.record_turn("open notepad", SimpleNamespace(tool_calls=[], answer="Opened Notepad."))
+    assert memory.store.count("episodes") == 1
+
+
+def test_gate_reason_reaches_audit(tmp_path):
+    class Gate:
+        def verify(self):
+            return GateResult(False, "password", "Wrong password.")
+
+    approver = AdminApprover(Gate(), confirm=lambda d: True, out=lambda *_: None)
+    agent_with(FakeShutdown(), approver, tmp_path).run("restart")
+    events = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text("utf-8").splitlines()]
+    gate = next(e for e in events if e.get("event") == "admin_gate")
+    assert gate["why"] == "password: Wrong password."
+
+
+def test_prompt_tells_model_to_call_admin_tools():
+    from jarvis.orchestrator.agent_loop import SYSTEM_PROMPT
+
+    assert "shutdown_pc" in SYSTEM_PROMPT and "never refuse" in SYSTEM_PROMPT
