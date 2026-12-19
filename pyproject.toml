@@ -30,6 +30,7 @@ voice = [
     "numpy>=1.26",
 ]
 memory = ["onnxruntime>=1.18", "tokenizers>=0.19", "huggingface_hub>=0.23"]
+app = ["pywebview>=5.0"]
 speaker = ["onnxruntime>=1.18", "huggingface_hub>=0.23", "kaldi-native-fbank>=1.20", "av>=11"]
 ui = [
     "pywinauto>=0.6.8",
@@ -53,6 +54,9 @@ jarvisw = "jarvis.cli:main"  # same program without a console window (start at s
 
 [tool.setuptools.packages.find]
 include = ["jarvis*"]
+
+[tool.setuptools.package-data]
+"jarvis.app" = ["*.html", "*.ico"]
 
 [tool.ruff]
 line-length = 120

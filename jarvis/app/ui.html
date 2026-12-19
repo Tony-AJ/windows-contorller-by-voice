@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Jarvis</title>
+<style>
+  :root {
+    --alu: #DADDE2;        /* brushed aluminium: the rail */
+    --alu-edge: #C4C8CF;
+    --paper: #F4F5F7;      /* the conversation */
+    --ink: #1C2230;
+    --ink-soft: #586071;
+    --hair: #D5D8DE;
+    --idle: #7B8494;
+    --listening: #2D6BE4;
+    --busy: #D98E1F;
+    --confirming: #CF3E3E;
+    --paused: #3E4450;
+    --ok: #2F8A57;
+    --state: var(--idle);
+    --display: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 15px/1.5 var(--text);
+    color: var(--ink);
+    background: var(--paper);
+    display: grid;
+    grid-template-columns: 272px 1fr;
+    overflow: hidden;
+  }
+  body[data-state="listening"] { --state: var(--listening); }
+  body[data-state="busy"] { --state: var(--busy); }
+  body[data-state="confirming"] { --state: var(--confirming); }
+  body[data-state="paused"], body[data-state="offline"] { --state: var(--paused); }
+  button, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--listening); outline-offset: 2px; }
+
+  /* ---- rail ---------------------------------------------------------------------------------- */
+  .rail {
+    background: linear-gradient(180deg, #E1E4E8 0%, var(--alu) 100%);
+    border-right: 1px solid var(--alu-edge);
+    padding: 28px 22px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    overflow-y: auto;
+  }
+  .dial { display: grid; justify-items: center; gap: 12px; }
+  .dial svg { width: 176px; height: 176px; overflow: visible; }
+  .dial .bezel { fill: #EEF0F3; stroke: var(--alu-edge); stroke-width: 1; }
+  .dial .track { fill: none; stroke: #C9CDD4; stroke-width: 7; }
+  .dial .arc {
+    fill: none; stroke: var(--state); stroke-width: 7; stroke-linecap: round;
+    stroke-dasharray: 90 400; transform-origin: 88px 88px; transform: rotate(-90deg);
+    transition: stroke .35s ease, stroke-dasharray .35s ease;
+  }
+  body[data-state="idle"] .dial .arc { stroke-dasharray: 470 0; }
+  body[data-state="paused"] .dial .arc, body[data-state="offline"] .dial .arc { stroke-dasharray: 0 470; }
+  body[data-state="listening"] .dial .arc { stroke-dasharray: 470 0; animation: breathe 1.6s ease-in-out infinite; }
+  body[data-state="busy"] .dial .arc, body[data-state="starting"] .dial .arc { animation: sweep 1.1s linear infinite; }
+  body[data-state="confirming"] .dial .arc { stroke-dasharray: 470 0; }
+  .dial .core { fill: var(--state); transition: fill .35s ease; }
+  .dial .glint { fill: #fff; opacity: .9; }
+  @keyframes sweep { to { transform: rotate(270deg); } }
+  @keyframes breathe { 50% { stroke-width: 11; } }
+  .state-word {
+    font: 600 26px/1 var(--display); letter-spacing: .01em; margin: 0;
+    font-stretch: condensed; color: var(--ink);
+  }
+  .state-hint { margin: -6px 0 0; color: var(--ink-soft); font-size: 13px; text-align: center; max-width: 22ch; }
+
+  .switch {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; border-radius: 10px; background: #EEF0F3; border: 1px solid var(--alu-edge);
+  }
+  .switch span { font-weight: 600; font-size: 14px; }
+  .toggle {
+    width: 46px; height: 26px; border-radius: 13px; border: 0; padding: 3px; cursor: pointer;
+    background: #B5BAC3; display: flex; transition: background .2s;
+  }
+  .toggle::before {
+    content: ""; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+    box-shadow: 0 1px 2px rgba(28,34,48,.3); transition: transform .2s;
+  }
+  .toggle[aria-checked="true"] { background: var(--listening); }
+  .toggle[aria-checked="true"]::before { transform: translateX(20px); }
+  .toggle:disabled { opacity: .45; cursor: not-allowed; }
+
+  .facts { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 7px 12px; font-size: 13px; }
+  .facts dt { color: var(--ink-soft); }
+  .facts dd { margin: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .facts .good { color: var(--ok); }
+  .facts .warn { color: var(--confirming); }
+
+  .rail-actions { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .rail-actions button {
+    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--alu-edge); background: #EEF0F3;
+    cursor: pointer; font-size: 13px;
+  }
+  .rail-actions button:hover { background: #fff; }
+  .rail-actions .wide { grid-column: 1 / -1; }
+
+  /* ---- conversation ---------------------------------------------------------------------------- */
+  main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+  .log { flex: 1; overflow-y: auto; padding: 32px clamp(18px, 5vw, 56px) 12px; scroll-behavior: smooth; }
+  .turns { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .empty { max-width: 560px; margin: 12vh auto 0; }
+  .empty h1 { font: 600 34px/1.1 var(--display); margin: 0 0 10px; font-stretch: condensed; }
+  .empty p { margin: 0 0 22px; color: var(--ink-soft); }
+  .tries { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tries button {
+    border: 1px solid var(--hair); background: #fff; border-radius: 18px; padding: 7px 14px; cursor: pointer;
+  }
+  .tries button:hover { border-color: var(--listening); }
+
+  .you { align-self: flex-end; max-width: 78%; }
+  .you p {
+    margin: 0; background: var(--ink); color: #F4F5F7; padding: 9px 14px; border-radius: 16px 16px 4px 16px;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .meta { font-size: 12px; color: var(--ink-soft); margin-top: 4px; }
+  .you .meta { text-align: right; }
+  .him { max-width: 64ch; padding-left: 14px; border-left: 3px solid var(--alu-edge); }
+  .him.err { border-left-color: var(--confirming); }
+  .him p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .did { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .did span { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: #E6E9ED; color: var(--ink-soft); }
+  .did span.no { background: #F6E1E1; color: #8E2A2A; }
+  .note { align-self: center; font-size: 13px; color: var(--ink-soft); text-align: center; max-width: 60ch; }
+
+  /* ---- prompt dock ----------------------------------------------------------------------------- */
+  .dock { padding: 0 clamp(18px, 5vw, 56px); }
+  .ask {
+    max-width: 760px; margin: 0 auto 12px; background: #fff; border: 1px solid var(--hair);
+    border-left: 5px solid var(--confirming); border-radius: 12px; padding: 16px 18px;
+    box-shadow: 0 8px 24px -12px rgba(28,34,48,.35); animation: rise .2s ease-out;
+  }
+  @keyframes rise { from { transform: translateY(8px); opacity: 0; } }
+  .ask h2 { font: 600 19px/1.2 var(--display); margin: 0 0 6px; font-stretch: condensed; }
+  .ask p { margin: 0 0 14px; }
+  .ask .digits { font: 600 30px/1.2 var(--display); letter-spacing: .06em; margin: 4px 0 14px; }
+  .ask ol { margin: 0 0 14px; padding-left: 20px; color: var(--ink-soft); font-size: 13px; }
+  .ask .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .ask input[type=password] {
+    flex: 1; min-width: 180px; padding: 9px 12px; border: 1px solid var(--hair); border-radius: 8px;
+  }
+  .btn { border-radius: 8px; padding: 9px 16px; border: 1px solid var(--hair); background: #fff; cursor: pointer; }
+  .btn.go { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.rec { background: var(--confirming); color: #fff; border-color: var(--confirming); }
+  .btn:disabled { opacity: .5; cursor: default; }
+
+  /* ---- composer -------------------------------------------------------------------------------- */
+  .composer { padding: 10px clamp(18px, 5vw, 56px) 20px; }
+  .composer form {
+    max-width: 760px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end;
+    background: #fff; border: 1px solid var(--hair); border-radius: 14px; padding: 8px 8px 8px 16px;
+  }
+  .composer form:focus-within { border-color: var(--listening); }
+  .composer textarea {
+    flex: 1; border: 0; resize: none; outline: none; background: transparent; padding: 7px 0;
+    max-height: 160px; line-height: 1.45;
+  }
+  .composer .send {
+    border: 0; border-radius: 10px; background: var(--ink); color: #fff; padding: 8px 18px; cursor: pointer;
+  }
+  .composer .send:disabled { opacity: .4; cursor: default; }
+  .banner {
+    max-width: 760px; margin: 0 auto 10px; padding: 10px 14px; border-radius: 10px;
+    background: #F6E1E1; color: #7A2424; font-size: 14px;
+  }
+
+  @media (max-width: 760px) {
+    body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .rail { flex-direction: row; align-items: center; padding: 10px 14px; gap: 14px; overflow: visible; }
+    .dial { grid-auto-flow: column; gap: 10px; }
+    .dial svg { width: 48px; height: 48px; }
+    .state-word { font-size: 20px; }
+    .state-hint, .facts, .rail-actions { display: none; }
+    .switch { margin-left: auto; padding: 6px 10px; }
+    main { height: auto; min-height: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body data-state="starting">
+  <aside class="rail" aria-label="Jarvis status">
+    <div class="dial" role="status" aria-live="polite">
+      <svg viewBox="0 0 176 176" aria-hidden="true">
+        <circle class="bezel" cx="88" cy="88" r="84"/>
+        <circle class="track" cx="88" cy="88" r="70"/>
+        <circle class="arc" cx="88" cy="88" r="70"/>
+        <circle class="core" cx="88" cy="88" r="38"/>
+        <circle class="glint" cx="88" cy="88" r="9"/>
+      </svg>
+      <p class="state-word" id="stateWord">Starting</p>
+      <p class="state-hint" id="stateHint">Loading the assistant…</p>
+    </div>
+
+    <div class="switch">
+      <span id="listenLabel">Listening</span>
+      <button class="toggle" id="listen" role="switch" aria-checked="false" aria-labelledby="listenLabel" disabled></button>
+    </div>
+
+    <dl class="facts">
+      <dt>Model</dt><dd id="factModel">–</dd>
+      <dt>Privacy</dt><dd id="factPrivacy">–</dd>
+      <dt>Your voice</dt><dd id="factVoice">–</dd>
+      <dt>Admin password</dt><dd id="factPassword">–</dd>
+    </dl>
+
+    <div class="rail-actions">
+      <button id="settings" type="button">Settings</button>
+      <button id="hide" type="button">Hide to tray</button>
+      <button id="quit" class="wide" type="button">Quit Jarvis</button>
+    </div>
+  </aside>
+
+  <main>
+    <section class="log" id="log" aria-live="polite">
+      <div class="turns" id="turns"></div>
+      <div class="empty" id="empty">
+        <h1>What should I do?</h1>
+        <p>Type below, or say “Hey Jarvis”. Jarvis keeps listening when this window is minimised or closed to the tray.</p>
+        <div class="tries">
+          <button type="button">Is the firewall on?</button>
+          <button type="button">Open Notepad</button>
+          <button type="button">What's on my calendar today?</button>
+          <button type="button">Remind me in 10 minutes to stretch</button>
+        </div>
+      </div>
+    </section>
+    <div class="dock" id="dock"></div>
+    <div class="composer">
+      <div class="banner" id="banner" hidden></div>
+      <form id="form" autocomplete="off">
+        <textarea id="input" rows="1" placeholder="Ask Jarvis…" aria-label="Message to Jarvis"></textarea>
+        <button class="send" id="send" type="submit" disabled>Send</button>
+      </form>
+    </div>
+  </main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const WORDS = {
+    starting: ["Starting", "Loading the assistant…"],
+    idle: ["Ready", "Say “Hey Jarvis”, or type below."],
+    listening: ["Listening", "Go ahead, I'm listening."],
+    busy: ["Working", "On it…"],
+    confirming: ["Waiting for you", "Answer the question to go on."],
+    paused: ["Paused", "Not listening. Typing still works."],
+    offline: ["Offline", "Jarvis could not start."],
+  };
+  let api = null, ready = false, hotkey = "", voiceOn = false, prompts = {};
+
+  function setState(state) {
+    document.body.dataset.state = state;
+    const [word, hint] = WORDS[state] || WORDS.idle;
+    $("stateWord").textContent = word;
+    let h = hint;
+    if (state === "idle" && hotkey && voiceOn) h = `Say “Hey Jarvis”, press ${hotkey}, or type below.`;
+    if (state === "idle" && !voiceOn) h = "Type below. Voice is off.";
+    $("stateHint").textContent = h;
+    $("send").disabled = !ready || state === "offline";
+  }
+
+  function setVoice(on, paused) {
+    voiceOn = on;
+    const t = $("listen");
+    t.disabled = !on;
+    t.setAttribute("aria-checked", on && !paused ? "true" : "false");
+  }
+
+  function scrollDown() { const l = $("log"); l.scrollTop = l.scrollHeight; }
+
+  function addMessage(m) {
+    $("empty").hidden = true;
+    const box = document.createElement("div");
+    if (m.role === "user") {
+      box.className = "you";
+      box.innerHTML = `<p></p><div class="meta"></div>`;
+      box.querySelector("p").textContent = m.text;
+      box.querySelector(".meta").textContent = `${m.via === "voice" ? "Spoken" : "Typed"}, ${m.at}`;
+    } else {
+      box.className = "him" + (m.error ? " err" : "");
+      box.innerHTML = `<p></p>`;
+      box.querySelector("p").textContent = m.text;
+      const acts = (m.actions || []);
+      if (acts.length) {
+        const did = document.createElement("div");
+        did.className = "did";
+        for (const a of acts) {
+          const s = document.createElement("span");
+          s.textContent = a.tool.replaceAll("_", " ") + (a.ok ? "" : (a.decision === "declined" ? ": you said no" : ": not done"));
+          if (!a.ok) s.className = "no";
+          did.appendChild(s);
+        }
+        box.appendChild(did);
+      }
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = m.at + (m.ms ? `, ${(m.ms / 1000).toFixed(1)} s` : "");
+      box.appendChild(meta);
+    }
+    $("turns").appendChild(box);
+    scrollDown();
+  }
+
+  function addNote(text) {
+    const n = document.createElement("div");
+    n.className = "note";
+    n.textContent = text;
+    $("turns").appendChild(n);
+    $("empty").hidden = true;
+    scrollDown();
+  }
+
+  function digitsOf(text) {
+    const m = /verify me:\s*([a-z ]+)/i.exec(text || "");
+    return m ? m[1].trim() : "";
+  }
+
+  function showPrompt(p) {
+    const card = document.createElement("section");
+    card.className = "ask";
+    card.dataset.id = p.id;
+    card.setAttribute("role", "alertdialog");
+    card.tabIndex = -1;
+    let armed = false;
+    const reply = (value) => { api && api.answer(p.id, value); card.remove(); };
+    const cancel = () => reply(p.kind === "confirm" || p.kind === "admin" ? "no" : "cancel");
+    card.addEventListener("keydown", (e) => { if (e.key === "Escape") cancel(); });
+
+    if (p.kind === "confirm") {
+      card.innerHTML = `<h2>Should I go ahead?</h2><p></p>
+        <div class="row"><button class="btn go" data-v="yes">Yes, do it</button><button class="btn" data-v="no">No</button></div>`;
+      card.querySelector("p").textContent = capital(p.text) + ".";
+    } else if (p.kind === "admin") {
+      card.innerHTML = `<h2>Admin action</h2><p></p>
+        <ol><li>Say yes here.</li><li>Say the digits Jarvis shows, or type your admin password.</li><li>Allow the Windows admin prompt.</li></ol>
+        <div class="row"><button class="btn go" data-v="yes">Yes, continue</button><button class="btn" data-v="no">Cancel</button></div>`;
+      card.querySelector("p").textContent = capital(p.text) + ".";
+    } else if (p.kind === "record") {
+      const digits = digitsOf(p.text);
+      card.innerHTML = `<h2>Say this line</h2><p>Press Start, say the whole line, then press Stop.</p>
+        <div class="digits"></div>
+        <div class="row"><button class="btn rec" data-act="rec">Start recording</button><button class="btn" data-v="cancel">Cancel</button></div>`;
+      card.querySelector(".digits").textContent = digits ? `“Jarvis, verify me: ${digits}”` : (p.text || "");
+      const rec = card.querySelector('[data-act="rec"]');
+      let recording = false;
+      rec.addEventListener("click", async () => {
+        if (!armed) return;
+        if (!recording) {
+          const ok = api ? await api.record_start() : false;
+          if (!ok) return;
+          recording = true;
+          rec.textContent = "Stop recording";
+        } else {
+          rec.disabled = true;
+          reply("done");
+        }
+      });
+    } else if (p.kind === "password") {
+      card.innerHTML = `<h2>Admin password</h2><p>The voice check did not pass. Type your admin password instead.</p>
+        <form class="row"><input type="password" autocomplete="off" aria-label="Admin password">
+        <button class="btn go" type="submit">Check password</button><button class="btn" type="button" data-v="cancel">Cancel</button></form>`;
+      card.querySelector("form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const input = card.querySelector("input");
+        const value = input.value;
+        if (!value || !armed) return; // a stray Enter must not count as a wrong password
+        input.value = "";
+        reply(value);
+      });
+    }
+    card.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => { if (armed) reply(b.dataset.v); }));
+    // Safety: a question that pops up while you are typing elsewhere must not catch that keystroke as an answer.
+    // Nothing is focused except the password field, and every button waits a moment before it works.
+    const buttons = card.querySelectorAll("button");
+    buttons.forEach((b) => { b.disabled = true; });
+    setTimeout(() => { armed = true; buttons.forEach((b) => { b.disabled = false; }); }, 700);
+    $("dock").appendChild(card);
+    prompts[p.id] = card;
+    const field = card.querySelector("input");
+    (field || card).focus();
+  }
+
+  function capital(s) { s = (s || "").trim(); return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  function renderFacts(s) {
+    $("factModel").textContent = s.model || "–";
+    $("factModel").title = s.model || "";
+    $("factPrivacy").textContent = s.local_only ? "Laptop only" : "Cloud allowed";
+    const v = $("factVoice"); v.textContent = s.voiceprint ? "Enrolled" : "Not enrolled"; v.className = s.voiceprint ? "good" : "warn";
+    const pw = $("factPassword"); pw.textContent = s.password ? "Set" : "Not set"; pw.className = s.password ? "good" : "warn";
+  }
+
+  window.jarvisEvent = (e) => {
+    switch (e.type) {
+      case "state": setState(e.state); break;
+      case "voice": setVoice(e.on, false); setState(document.body.dataset.state); break;
+      case "message": addMessage(e); break;
+      case "note": addNote(e.text); break;
+      case "prompt": showPrompt(e); break;
+      case "prompt_done": if (prompts[e.id]) { prompts[e.id].remove(); delete prompts[e.id]; } break;
+      case "error": $("banner").textContent = e.text; $("banner").hidden = false; break;
+    }
+  };
+
+  async function start() {
+    api = window.pywebview.api;
+    const s = await api.ready();
+    hotkey = s.hotkey;
+    ready = true;
+    renderFacts(s);
+    setVoice(s.voice, s.paused);
+    (s.messages || []).forEach(addMessage);
+    if (s.error) window.jarvisEvent({ type: "error", text: s.error });
+    setState(s.state);
+  }
+
+  // ---- controls ----
+  const input = $("input");
+  input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 160) + "px";
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); }
+  });
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text || !api) return;
+    input.value = "";
+    input.style.height = "auto";
+    $("send").disabled = true;
+    await api.send(text);
+  });
+  document.querySelectorAll(".tries button").forEach((b) =>
+    b.addEventListener("click", () => { input.value = b.textContent; $("form").requestSubmit(); }));
+  $("listen").addEventListener("click", () => {
+    const on = $("listen").getAttribute("aria-checked") !== "true";
+    $("listen").setAttribute("aria-checked", on ? "true" : "false");
+    api && api.set_paused(!on);
+  });
+  $("settings").addEventListener("click", () => api && api.open_settings());
+  $("hide").addEventListener("click", () => api && api.hide());
+  $("quit").addEventListener("click", () => api && api.quit());
+
+  if (window.pywebview && window.pywebview.api) start();
+  else window.addEventListener("pywebviewready", start);
+})();
+</script>
+</body>
+</html>

@@ -56,9 +56,18 @@ class RunKey:
 REGISTRY = RunKey()
 
 
-def enable(reg: RunKey = REGISTRY) -> str:
-    command = f"{launcher()} --voice"
-    reg.set(APP_VALUE, command)
+def app_available() -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec("webview") is not None
+
+
+def enable(reg: RunKey = REGISTRY, app: bool | None = None) -> str:
+    """The app (in the tray, window hidden) when pywebview is installed, else console-free voice mode."""
+    app = app_available() if app is None else app
+    reg.set(APP_VALUE, f"{launcher()} --app --hidden" if app else f"{launcher()} --voice")
+    if app:
+        return "Jarvis will start in the tray when you sign in."
     return "Jarvis will start in voice mode when you sign in."
 
 
