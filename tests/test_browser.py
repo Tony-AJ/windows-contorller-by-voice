@@ -134,3 +134,24 @@ def test_browser_tools_travel_together_in_retrieval():
     selector.index(registry.tools())
     chosen = selector.select("check the shop website for its opening hours")
     assert set(BROWSER) <= set(chosen)
+
+
+@pytest.mark.parametrize(
+    "request_text, web",
+    [
+        ("search google for weather in Chennai", True),
+        ("read me the headlines on http://127.0.0.1:5000/news", True),
+        ("find the price of socks on amazon.in", True),
+        ("in the Jarvis Test Form, type Ada Lovelace in the name field", False),
+        ("turn on dark mode in the test form, it's on the Advanced tab", False),
+    ],
+)
+def test_web_and_desktop_requests_get_the_right_tools(request_text, web):
+    from jarvis.memory.store import MemoryStore
+    from jarvis.memory.tool_index import BROWSER, ToolSelector
+    from jarvis.tools.registry import default_registry
+
+    selector = ToolSelector(MemoryStore(), embedder=None, top_k=8)
+    selector.index(default_registry().tools())
+    chosen = set(selector.select(request_text))
+    assert (set(BROWSER) <= chosen) if web else not (set(BROWSER) & chosen)

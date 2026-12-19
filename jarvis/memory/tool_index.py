@@ -7,6 +7,7 @@ brings the other file tools a multi-step plan may need.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from jarvis.memory.fusion import FusionConfig, expand, rrf, score
@@ -86,7 +87,7 @@ EXAMPLES: dict[str, list[str]] = {
     ],
     "browser_read": ["what does the web page say", "read this page to me", "summarise the website"],
     "browser_click": ["click the first search result", "click sign in on the website", "follow the next link"],
-    "browser_type": ["search amazon for running shoes", "type my email into the web form", "fill the site's search"],
+    "browser_type": ["search amazon for running shoes", "type my email on the website", "search the site for socks"],
     "browser_select": ["choose medium size on the shop page", "pick india in the country list on the site"],
     "browser_back": ["go back a page", "previous web page"],
     "list_folder": ["what's in my downloads", "show files on the desktop", "list the documents folder"],
@@ -141,8 +142,15 @@ GROUPS = [
 ]
 
 
-# Tools useless apart: when retrieval picks one, all are sent (opening a page without reading it gets nowhere).
+# Tools useless apart: when a request is about the web, all are sent (opening a page without reading it gets nowhere).
 BUNDLES = [BROWSER]
+# Similarity alone confuses "the test form" with a web form, so plain cues decide which side a request is on.
+WEB_CUE = re.compile(
+    r"https?://|www\.|\b[\w-]+\.(com|org|net|io|in|co|uk|dev|ai|gov|edu)\b|\b(web ?site|web ?page|site|online|"
+    r"internet|browser|google|bing|amazon|youtube|wikipedia|headlines|news)\b",
+    re.IGNORECASE,
+)
+DESKTOP_CUE = re.compile(r"\b(window|app|application|dialog|form|notepad|explorer|settings|desktop)\b", re.IGNORECASE)
 
 
 class ToolSelector:
@@ -190,12 +198,14 @@ class ToolSelector:
         seeds = {f"tool:{name}": s for name, s in rrf(vector[:12], keyword[:12]).items()}
         ranked = score(expand(seeds, self.store.successors, self.config), self.config)
         chosen = [c.id.removeprefix("tool:") for c in ranked if c.score > 0][: self.config.top_k]
-        for bundle in BUNDLES:  # only when the request is clearly about the bundle: a top-2 tool is a member
-            lead = next((i for i, name in enumerate(chosen[:2]) if name in bundle), None)
-            if lead is not None:
-                rest = [name for name in chosen if name not in bundle]
+        web = bool(WEB_CUE.search(text))
+        for bundle in BUNDLES:
+            rest = [name for name in chosen if name not in bundle]
+            if web:  # the web side: the whole bundle first
                 members = [name for name in bundle if name in self.known]
-                chosen = (rest[:lead] + members + rest[lead:])[: max(self.config.top_k, len(members))]
+                chosen = (members + rest)[: max(self.config.top_k, len(members))]
+            elif DESKTOP_CUE.search(text):  # an app or window, nothing about the web: no browser tools
+                chosen = rest
         for name in ALWAYS:
             if name in self.known and name not in chosen:
                 chosen.append(name)
