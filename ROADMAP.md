@@ -269,6 +269,12 @@ the typed admin password after two voice failures, and then the Windows UAC prom
 `--set-password` and `--verify-me` set it up and try it. Live check on Groq: 4/4 requests chose the right admin tool
 and stopped when the check said no. Eyes/face skipped: no IR camera or Windows Hello device. See docs/adr/0015.
 
+### Phase 9 — Desktop app
+Status (2026-12-19): **built**. `jarvis --app`: one window (pywebview on Edge WebView2, ~1 MB) with a state dial,
+conversation, and questions answered in the window; voice keeps running when the window is minimised or closed to the
+tray; one copy at a time; start at sign-in opens it hidden in the tray; Start menu and desktop shortcuts. Questions
+cannot be answered by a stray keystroke (found in testing). See docs/adr/0016.
+
 **Total: ~16–17 weeks** for one developer; phases 2 and 3 can run in parallel with two.
 
 ---
