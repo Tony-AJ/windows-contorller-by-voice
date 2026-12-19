@@ -291,8 +291,10 @@ def test_startup_toggle_uses_its_own_value():
     reg = FakeRunKey()
     reg.values["OneDrive"] = "keep me"
     assert "off" in startup.status(reg)
-    startup.enable(reg)
+    startup.enable(reg, app=False)
     assert reg.values["Jarvis"].endswith("--voice") and "off" not in startup.status(reg)
+    startup.enable(reg, app=True)
+    assert reg.values["Jarvis"].endswith("--app --hidden")
     startup.disable(reg)
     assert reg.values == {"OneDrive": "keep me"}
 
