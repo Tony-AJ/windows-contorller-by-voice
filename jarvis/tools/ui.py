@@ -37,7 +37,7 @@ NO_INPUT_TITLES = re.compile(r"^(run|administrator: .*|.* - administrator)$", re
 FINAL_WORDS = re.compile(
     r"\b(delete|remove|erase|uninstall|format|reset|send|submit|pay|buy|purchase|order|checkout|sign out|log ?out|"
     r"discard|don'?t save|overwrite|empty|clear all|permanently|factory|yes|ok|allow|accept|agree|install|confirm|"
-    r"transfer|publish|post|share)\b",
+    r"transfer|publish|post|share|subscribe|sign ?up|register)\b",
     re.IGNORECASE,
 )
 KEY_NAMES = {
@@ -171,7 +171,7 @@ def find_control(window: win.Window, name: str, roles: tuple[str, ...] = ()) -> 
 class ReadWindow(Tool):
     name = "read_window"
     description = (
-        "List the buttons, fields, menus and text of an app window (UI Automation), with field values. "
+        "List the buttons, fields, menus and text of a desktop app window (UI Automation), with field values. "
         "Use before click/type_into to learn exact control names. Empty window = the foreground window."
     )
     parameters = {
@@ -208,7 +208,8 @@ class ReadWindow(Tool):
 class Click(Tool):
     name = "click"
     description = (
-        "Click a button, menu item, tab, checkbox or list item in an app window by its visible name. "
+        "Click a button, menu item, tab, checkbox or list item in a desktop app window by its visible name "
+        "(for web pages use browser_click). "
         "Checkboxes toggle. Use read_window first if unsure of the name."
     )
     parameters = {
@@ -249,7 +250,8 @@ class Click(Tool):
 class TypeInto(Tool):
     name = "type_into"
     description = (
-        "Put text into a text field of an app window, by the field's name (empty = the first text field). "
+        "Put text into a text field of a desktop app window, by the field's name (empty = the first text field; "
+        "for web pages use browser_type). "
         "Replaces the field's text unless append is true. Never for passwords."
     )
     parameters = {
@@ -313,7 +315,10 @@ class TypeInto(Tool):
 
 class SelectOption(Tool):
     name = "select_option"
-    description = "Choose an option in a drop-down list (combo box) of an app window, e.g. Colour -> Green."
+    description = (
+        "Choose an option in a drop-down list (combo box) of a desktop app window, e.g. Colour -> Green "
+        "(for web pages use browser_select)."
+    )
     parameters = {
         "type": "object",
         "properties": {

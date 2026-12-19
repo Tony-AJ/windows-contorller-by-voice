@@ -294,6 +294,8 @@ class ChatProvider:
                 latency = (time.perf_counter() - started) * 1000
                 outcome = self._interpret(response, latency, attempts)
                 if isinstance(outcome, Completion):
+                    if tools and not outcome.tool_calls:
+                        outcome = recover_text_calls(outcome, {str(t.get("function", t).get("name")) for t in tools})
                     self.meter.success(outcome)
                     return outcome
                 if isinstance(outcome, RateLimited):
@@ -361,6 +363,48 @@ class ChatProvider:
 
     def close(self) -> None:
         self._client.close()
+
+
+XML_CALL = re.compile(r"<function=([A-Za-z0-9_]+)>(.*?)</function>", re.DOTALL)
+XML_PARAM = re.compile(r"<parameter=([A-Za-z0-9_]+)>\s*(.*?)\s*</parameter>", re.DOTALL)
+TAGS = re.compile(r"</?tool_call>|^```(?:json)?|```$")
+
+
+def _xml_value(raw: str) -> Any:
+    try:
+        return json.loads(raw)  # numbers, booleans, lists
+    except ValueError:
+        return raw
+
+
+def recover_text_calls(completion: Completion, offered: set[str]) -> Completion:
+    """Some models (qwen, small llama) write the tool call as text instead of making it. Turn that text into the
+    call, but only when the whole message is one or more calls to tools that were actually offered."""
+    text = completion.text.strip()
+    calls: list[ToolCall] = []
+    xml = XML_CALL.findall(text)
+    if xml and not XML_CALL.sub("", TAGS.sub("", text)).strip():
+        for i, (name, body) in enumerate(xml):
+            calls.append(ToolCall(f"text_call_{i}", name, {k: _xml_value(v) for k, v in XML_PARAM.findall(body)}))
+    elif text.startswith(("{", "<tool_call>", "```")):
+        try:
+            data = json.loads(TAGS.sub("", text).strip())
+        except ValueError:
+            return completion
+        if isinstance(data, dict) and isinstance(data.get("name"), str):
+            args = data.get("arguments", data.get("parameters", {}))
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    return completion
+            if isinstance(args, dict):
+                calls.append(ToolCall("text_call_0", data["name"], args))
+    if not calls or any(c.name not in offered for c in calls):
+        return completion
+    completion.text = ""
+    completion.tool_calls = calls
+    return completion
 
 
 def _parse_call(raw: dict[str, Any], index: int) -> ToolCall:

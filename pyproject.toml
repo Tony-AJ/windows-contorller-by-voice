@@ -41,6 +41,8 @@ ui = [
     "winrt-Windows.Globalization>=2.0",
 ]
 
+browser = ["playwright>=1.45"]  # drives the installed Microsoft Edge; no browser download
+
 [project.scripts]
 jarvis = "jarvis.cli:main"
 

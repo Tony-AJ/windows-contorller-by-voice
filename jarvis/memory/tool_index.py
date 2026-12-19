@@ -7,6 +7,7 @@ brings the other file tools a multi-step plan may need.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from jarvis.memory.fusion import FusionConfig, expand, rrf, score
@@ -75,7 +76,20 @@ EXAMPLES: dict[str, list[str]] = {
     "lock_screen": ["lock my computer", "lock the screen"],
     "screenshot": ["take a screenshot", "capture the screen"],
     "open_settings": ["open bluetooth settings", "show wifi settings", "display settings", "windows update"],
-    "open_url": ["open youtube", "search google for the weather", "go to github.com", "look this up online"],
+    "open_url": ["open youtube for me to watch", "show me github.com", "open gmail in my browser"],
+    "browser_open": [
+        "search the web and tell me the answer",
+        "find out the price of a pixel phone online",
+        "read the headlines on bbc news",
+        "check the website for opening hours",
+        "go to the shop site and add it to the basket",
+        "look this up online",
+    ],
+    "browser_read": ["what does the web page say", "read this page to me", "summarise the website"],
+    "browser_click": ["click the first search result", "click sign in on the website", "follow the next link"],
+    "browser_type": ["search amazon for running shoes", "type my email on the website", "search the site for socks"],
+    "browser_select": ["choose medium size on the shop page", "pick india in the country list on the site"],
+    "browser_back": ["go back a page", "previous web page"],
     "list_folder": ["what's in my downloads", "show files on the desktop", "list the documents folder"],
     "search_files": ["find pdf files", "where is my resume", "search for photos from last week"],
     "open_path": ["open the report pdf", "open my downloads folder", "show this file"],
@@ -95,6 +109,8 @@ EXAMPLES: dict[str, list[str]] = {
     "find_file": ["open the notes file", "find the file called report", "where is budget.xlsx"],
     "recent_files": ["what was I working on", "open the document I edited yesterday", "my recent files"],
 }
+
+BROWSER = ("browser_open", "browser_read", "browser_click", "browser_type", "browser_select", "browser_back")
 
 GROUPS = [
     [
@@ -119,10 +135,22 @@ GROUPS = [
         "unschedule_routine",
     ],
     ["read_window", "click", "type_into", "select_option", "press_keys", "read_screen", "list_windows"],
+    list(BROWSER),
     ["volume", "brightness", "media_control"],
     ["remember", "forget", "recall_memory"],
     ["get_time", "system_status", "list_processes"],
 ]
+
+
+# Tools useless apart: when a request is about the web, all are sent (opening a page without reading it gets nowhere).
+BUNDLES = [BROWSER]
+# Similarity alone confuses "the test form" with a web form, so plain cues decide which side a request is on.
+WEB_CUE = re.compile(
+    r"https?://|www\.|\b[\w-]+\.(com|org|net|io|in|co|uk|dev|ai|gov|edu)\b|\b(web ?site|web ?page|site|online|"
+    r"internet|browser|google|bing|amazon|youtube|wikipedia|headlines|news)\b",
+    re.IGNORECASE,
+)
+DESKTOP_CUE = re.compile(r"\b(window|app|application|dialog|form|notepad|explorer|settings|desktop)\b", re.IGNORECASE)
 
 
 class ToolSelector:
@@ -170,6 +198,14 @@ class ToolSelector:
         seeds = {f"tool:{name}": s for name, s in rrf(vector[:12], keyword[:12]).items()}
         ranked = score(expand(seeds, self.store.successors, self.config), self.config)
         chosen = [c.id.removeprefix("tool:") for c in ranked if c.score > 0][: self.config.top_k]
+        web = bool(WEB_CUE.search(text))
+        for bundle in BUNDLES:
+            rest = [name for name in chosen if name not in bundle]
+            if web:  # the web side: the whole bundle first
+                members = [name for name in bundle if name in self.known]
+                chosen = (members + rest)[: max(self.config.top_k, len(members))]
+            elif DESKTOP_CUE.search(text):  # an app or window, nothing about the web: no browser tools
+                chosen = rest
         for name in ALWAYS:
             if name in self.known and name not in chosen:
                 chosen.append(name)

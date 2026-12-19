@@ -253,9 +253,26 @@ SCHEME = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):(?!\d)")  # "host:8080" is a po
 HOST = re.compile(r"^[A-Za-z0-9.-]+(:\d{1,5})?$")
 
 
+def check_url(raw: str) -> str:
+    """An http(s) address with a plain host, "https://" added when no scheme is given; ToolError otherwise."""
+    url = str(raw).strip()
+    scheme = SCHEME.match(url)
+    if scheme and scheme.group(1).lower() not in ("http", "https"):
+        raise ToolError("only http and https web addresses can be opened")
+    if not scheme:
+        url = "https://" + url
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not HOST.match(parsed.netloc):
+        raise ToolError("only http and https web addresses can be opened")
+    return url
+
+
 class OpenUrl(Tool):
     name = "open_url"
-    description = "Open a web address (http or https) in the default browser. For a web search, pass a search URL."
+    description = (
+        "Show a web page to the user in their own default browser. Jarvis cannot read or operate it there: "
+        "to look something up or use a website, use browser_open instead."
+    )
     parameters = {
         "type": "object",
         "properties": {"url": {"type": "string"}},
@@ -264,15 +281,8 @@ class OpenUrl(Tool):
     risk = RiskTier.REVERSIBLE
 
     def run(self, args: dict[str, Any]) -> ToolResult:
-        url = args["url"].strip()
-        scheme = SCHEME.match(url)
-        if scheme and scheme.group(1).lower() not in ("http", "https"):
-            raise ToolError("only http and https web addresses can be opened")
-        if not scheme:
-            url = "https://" + url
+        url = check_url(args["url"])
         parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https") or not HOST.match(parsed.netloc):
-            raise ToolError("only http and https web addresses can be opened")
         webbrowser.open(url)
         return ToolResult(True, f"Opened {parsed.netloc}.", {"url": url})
 

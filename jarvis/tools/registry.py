@@ -52,6 +52,10 @@ def default_registry(journal: Any = None, memory: Any = None, routines: Any = No
     registry = ToolRegistry([*system.TOOLS, *apps.TOOLS, *windows.TOOLS, *devices.TOOLS, *files.TOOLS, *ui.build()])
     for tool in powershell.TOOLS:
         registry.register(tool)
+    from jarvis.tools import browser
+
+    for tool in browser.build():
+        registry.register(tool)
     registry.register(UndoLast(journal if journal is not None else UndoJournal(None), registry))
     if routines is not None:
         from jarvis import routines as routine_tools
