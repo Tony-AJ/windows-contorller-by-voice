@@ -44,7 +44,11 @@ class AppIndex:
 
     @staticmethod
     def _load_start_apps() -> list[App]:
-        proc = run_powershell(UTF8_PREAMBLE + "Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress")
+        script = UTF8_PREAMBLE + "Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress"
+        try:
+            proc = run_powershell(script, timeout_s=45.0)  # slow when the laptop is busy (e.g. a model loading)
+        except subprocess.TimeoutExpired as exc:
+            raise ToolError("the Start menu app list took too long to read") from exc
         if proc.returncode != 0 or not proc.stdout.strip():
             raise ToolError("could not read the Start menu app list")
         rows = json.loads(proc.stdout)

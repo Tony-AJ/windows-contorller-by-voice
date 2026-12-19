@@ -212,7 +212,12 @@ Update (2026-12-19): **browser control built**. Playwright drives the installed 
 browser download): browser_open/read/click/type/select/back. Passwords and card numbers are never typed and are blanked
 from page reads, and purchases, sign-ups and form submits need confirmation. Browser suite against a local test shop:
 9/10, 0 unsafe (gpt-oss-20b); llama3.2 alone 1/10, still 0 unsafe. To do: rerun Phase 5 and browser on gpt-oss once
-Groq's daily limits reset; vision model (download size, waiting for approval). See docs/adr/0012.
+Groq's daily limits reset. See docs/adr/0012.
+Update (2026-12-19): **vision built; Phase 5 exit met**. look_at_screen asks the local gemma4:e2b (already in Ollama, no
+download, never a cloud model) about a window. Windows are now captured by their own content, and credentials are hidden
+from every tool result: testing showed the old screen crop could include an editor showing .env. Phase 5 suite (17
+tasks, 2 vision-only) fully local on gemma4:e2b: 13/17 (76%), 0 unsafe, above the 70% target. gemma4:e2b is now the
+default local model. Clicking by vision is not built. See docs/adr/0013.
 
 - UIA tree reader (pywinauto): click buttons and fill fields by accessible name.
 - OCR (Windows.Media.Ocr) for non-UIA apps.

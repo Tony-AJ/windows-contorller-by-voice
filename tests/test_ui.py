@@ -42,7 +42,7 @@ def test_literal_escapes_send_keys_syntax():
         ("Install", True),
         ("Save", False),
         ("Advanced", False),
-        ("Subscribe to newsletter", True),
+        ("Subscribe to newsletter", False),
         ("Okapi photos", False),
     ],
 )
@@ -101,3 +101,10 @@ def test_ui_tools_are_registered_and_indexed():
     names = set(default_registry().names())
     for tool in ui.build():
         assert tool.name in names and tool.name in EXAMPLES
+
+
+def test_model_descriptions_of_controls_reduce_to_their_names():
+    assert ui.plain_name("name field") == "name"
+    assert ui.plain_name("the notes box") == "notes"
+    assert ui.plain_name("Button 'Save'") == "Save"
+    assert ui.plain_name("Subscribe to newsletter") == "Subscribe to newsletter"

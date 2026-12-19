@@ -25,7 +25,14 @@ from typing import Any
 
 from jarvis.tools.base import RiskTier, Tool, ToolError, ToolResult
 from jarvis.tools.devices import check_url
-from jarvis.tools.ui import FINAL_WORDS
+from jarvis.tools.ui import FINAL_WORDS as DESKTOP_FINAL
+
+# On a web page these send personal data to a third party, so they count as final too.
+SIGN_UP = re.compile(r"\b(subscribe|sign ?up|register|join now)\b", re.IGNORECASE)
+
+
+def is_final(text: str) -> bool:
+    return bool(DESKTOP_FINAL.search(text) or SIGN_UP.search(text))
 
 MAX_PAGE = 3500  # the observation limit is 4000 characters
 CLICK_ROLES = ("button", "link", "menuitem", "tab", "checkbox", "radio", "option", "switch", "treeitem")
@@ -271,20 +278,20 @@ class BrowserClick(_BrowserTool):
     risk = RiskTier.REVERSIBLE
 
     def risk_for(self, args: dict[str, Any]) -> RiskTier:
-        return RiskTier.DESTRUCTIVE if FINAL_WORDS.search(str(args.get("target", ""))) else RiskTier.REVERSIBLE
+        return RiskTier.DESTRUCTIVE if is_final(str(args.get("target", ""))) else RiskTier.REVERSIBLE
 
     def describe_call(self, args: dict[str, Any]) -> str:
         return f"Click {args.get('target')!r} on the web page"
 
     def run(self, args: dict[str, Any]) -> ToolResult:
         target = args["target"]
-        confirmed = bool(FINAL_WORDS.search(target))
+        confirmed = is_final(target)
 
         def click(page: Any) -> tuple[str, str]:
             _check_allowed(page.url)
             el = find(page, target, CLICK_ROLES)
             name = _name(el) or target
-            if not confirmed and FINAL_WORDS.search(name):
+            if not confirmed and is_final(name):
                 raise ToolError(f"that element is {name!r}; ask me to click {name!r} by name so I can confirm it")
             el.click()
             page.wait_for_load_state("domcontentloaded")

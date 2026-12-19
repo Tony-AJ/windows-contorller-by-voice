@@ -188,6 +188,7 @@ class UIFixture:
             self.close()
             raise RuntimeError("the UI test window did not appear")
         ui.ALLOWED_WINDOW = lambda hwnd: hwnd == self.hwnd
+        ui.TEST_WINDOW = self.hwnd  # "the whole screen" means the test window, never the user's screen
         time.sleep(0.5)
 
     def state(self) -> dict[str, Any]:
@@ -196,6 +197,7 @@ class UIFixture:
 
     def close(self) -> None:
         self.ui.ALLOWED_WINDOW = None
+        self.ui.TEST_WINDOW = None
         if self.proc.poll() is None:
             self.proc.terminate()  # our own process only
 

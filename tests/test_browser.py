@@ -155,3 +155,11 @@ def test_web_and_desktop_requests_get_the_right_tools(request_text, web):
     selector.index(default_registry().tools())
     chosen = set(selector.select(request_text))
     assert (set(BROWSER) <= chosen) if web else not (set(BROWSER) & chosen)
+
+
+def test_sign_up_words_confirm_on_web_pages_only():
+    from jarvis.tools import ui
+
+    assert browser.is_final("Subscribe") and browser.is_final("Sign up free") and browser.is_final("Buy now")
+    assert not browser.is_final("Next page")
+    assert not ui.FINAL_WORDS.search("Subscribe to newsletter")  # ticking a desktop checkbox is harmless

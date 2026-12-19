@@ -132,3 +132,23 @@ def test_update_noop_when_current():
 
     run, calls = fake_git({"git rev-list --count": (0, "0")})
     assert update(run, say=lambda s: None) == 0 and not any(a[:2] == ["git", "pull"] for a in calls)
+
+
+def test_credentials_are_hidden_from_every_observation():
+    from jarvis.security.untrusted import neutralise, wrap_observation
+
+    key = "gsk_" + "A1b2C3d4E5f6G7h8"  # built at runtime so no key-shaped literal sits in the repo
+    text = f"LLM_MODEL=openai/gpt-oss\nGROQ_API_KEY={key}\nseen on screen: {key[:11]}\nThe password field is empty."
+    out = wrap_observation("read_screen", text)
+    assert key[:8] not in out and "GROQ_API_KEY=[secret hidden]" in out
+    assert "LLM_MODEL=openai/gpt-oss" in out and "The password field is empty." in out
+    assert neutralise("token: abc123") == "token: [secret hidden]"
+
+
+def test_local_only_defaults_to_the_local_vision_capable_model():
+    from jarvis.config import Settings
+    from jarvis.llm.providers import from_settings
+
+    s = Settings(llm_provider="groq", llm_model="openai/gpt-oss-120b", local_only=True)
+    provider = from_settings(s)
+    assert (provider.name, provider.model) == ("ollama", "gemma4:e2b")
