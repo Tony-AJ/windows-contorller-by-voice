@@ -197,14 +197,25 @@ class VoiceAssistant:
         audio = self.listen_audio_once(timeout_s)
         return self.stt.transcribe(audio) if audio is not None else ""
 
-    def listen_audio_once(self, timeout_s: float = 10.0):
-        """Called from the worker: record the next utterance and return its audio (None if none)."""
+    def listen_audio_once(self, timeout_s: float = 10.0, no_speech_s: float | None = None):
+        """Called from the worker: record the next utterance and return its audio (None if none).
+
+        `no_speech_s` waits longer than usual for speech to begin (the admin check gives people time to answer).
+        """
         self._confirm_slot.clear()
         self._confirm_ready.clear()
-        self.endpointer.reset()
-        self.mic.clear()  # drop audio of our own question
-        self.set_state(State.CONFIRMING)
-        if not self._confirm_ready.wait(timeout_s):
-            self.set_state(State.BUSY)
-            return None
-        return self._confirm_slot.get("audio")
+        cfg = self.endpointer.cfg
+        usual = cfg.no_speech_timeout_s
+        if no_speech_s:
+            cfg.no_speech_timeout_s = no_speech_s
+            timeout_s = max(timeout_s, no_speech_s + cfg.max_utterance_s)
+        try:
+            self.endpointer.reset()
+            self.mic.clear()  # drop audio of our own question
+            self.set_state(State.CONFIRMING)
+            if not self._confirm_ready.wait(timeout_s):
+                self.set_state(State.BUSY)
+                return None
+            return self._confirm_slot.get("audio")
+        finally:
+            cfg.no_speech_timeout_s = usual
