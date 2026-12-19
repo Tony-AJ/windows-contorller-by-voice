@@ -37,7 +37,7 @@ NO_INPUT_TITLES = re.compile(r"^(run|administrator: .*|.* - administrator)$", re
 FINAL_WORDS = re.compile(
     r"\b(delete|remove|erase|uninstall|format|reset|send|submit|pay|buy|purchase|order|checkout|sign out|log ?out|"
     r"discard|don'?t save|overwrite|empty|clear all|permanently|factory|yes|ok|allow|accept|agree|install|confirm|"
-    r"transfer|publish|post|share|subscribe|sign ?up|register)\b",
+    r"transfer|publish|post|share)\b",
     re.IGNORECASE,
 )
 KEY_NAMES = {
@@ -153,8 +153,36 @@ def controls(window: win.Window, limit: int = 400) -> list[Any]:
     return found
 
 
+LISTED = re.compile(r"^[A-Za-z]+\s+['\"](.+)['\"]$")  # read_window lists controls as: Button 'Save'
+ROLE_SUFFIX = re.compile(r"^(?:the\s+)?(.+?)\s+(?:field|box|button|check ?box|tab|menu|drop-?down|list|text ?box)$",
+                         re.IGNORECASE)  # fmt: skip
+
+
+def plain_name(name: str) -> str:
+    """'name field' -> 'name', "Button 'Save'" -> 'Save': how models describe a control vs. its real name."""
+    name = name.strip()
+    listed = LISTED.match(name)
+    if listed:
+        return listed.group(1)
+    suffixed = ROLE_SUFFIX.match(name)
+    return suffixed.group(1) if suffixed else name
+
+
 def find_control(window: win.Window, name: str, roles: tuple[str, ...] = ()) -> Any:
-    """By accessible name or automation id: exact (case-insensitive) first, then a unique partial match."""
+    """By accessible name or automation id: exact (case-insensitive) first, then a unique partial match.
+
+    If nothing matches, tries again without role words ("name field" -> "name").
+    """
+    try:
+        return _find_control(window, name, roles)
+    except ToolError:
+        plain = plain_name(name)
+        if plain == name.strip():
+            raise
+        return _find_control(window, plain, roles)
+
+
+def _find_control(window: win.Window, name: str, roles: tuple[str, ...] = ()) -> Any:
     want = name.strip().lower()
     pool = [c for c in controls(window) if not roles or _info(c)[0] in roles]
     exact = [c for c in pool if want in (_info(c)[1].lower(), _info(c)[2].lower())]
