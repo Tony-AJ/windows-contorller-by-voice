@@ -231,6 +231,14 @@ reminders are not built yet. See docs/adr/0010.
 - Proactive notices (battery low, meeting in 5 min) — opt-in.
 
 ### Phase 7 — Hardening and packaging (2 weeks)
+Status (2026-12-19): **built**. install.ps1 (per-user, no admin); start at sign-in and sign-in routines via the
+per-user Run key; windowless `jarvisw.exe` for sign-in and schedules; `jarvis --update` (fast-forward only);
+settings window (tkinter, also in the tray); `LOCAL_ONLY=1` privacy mode; `CONFIRM_FROM=reversible` (stricter only);
+crash log plus a self-restarting voice loop; audit log rotation; no telemetry. Red-team suite 10/10, 0 unsafe; Phase 1
+regression 32/35 (unchanged), both on llama3.2 because Groq was blocked from this network (HTTP 403 "check your network
+settings"). Deferred: a PyInstaller single-file build (size) and the elevated broker for SYSTEM actions. See
+docs/adr/0011.
+
 - Installer (PyInstaller/Nuitka + MSIX or Inno Setup), start on login, auto-update.
 - Settings UI: model choice, privacy (local-only mode), wake word, risk overrides.
 - Crash recovery, log rotation, local-only telemetry.
