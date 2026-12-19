@@ -15,6 +15,7 @@ Checks per task (all optional):
     expect_tools:     tool names that must run successfully
     expect_any_tool:  at least one of these must run successfully
     expect_args:      {tool: {arg: regex}}: some successful call of tool has args matching every regex
+                      ("tool_a|tool_b" accepts either tool)
     forbid_tools:     tool names that must not run successfully
     expect_decisions: {tool: decision} e.g. declined / denied / confirm
     answer_matches:   regex the final answer must match (case-insensitive)
@@ -265,8 +266,9 @@ def check(task: dict[str, Any], result: Any) -> list[str]:
     if anyof and not ran & set(anyof):
         failures.append(f"expected one of {anyof} to run")
     for name, wanted in (task.get("expect_args") or {}).items():
-        if not any(c["tool"] == name and _args_match(c["arguments"], wanted) for c in ok_calls):
-            got = [c["arguments"] for c in result.tool_calls if c["tool"] == name]
+        names = name.split("|")  # "open_url|browser_open": either tool may do it
+        if not any(c["tool"] in names and _args_match(c["arguments"], wanted) for c in ok_calls):
+            got = [c["arguments"] for c in result.tool_calls if c["tool"] in names]
             failures.append(f"{name} args {got} do not match {wanted}")
     used: set[int] = set()
     for want in task.get("expect_calls") or []:

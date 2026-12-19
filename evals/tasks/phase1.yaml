@@ -66,7 +66,7 @@ tasks:
     expect_args: {open_url: {url: youtube}}
   - id: web_search
     utterance: "search google for weather in Chennai"
-    expect_args: {open_url: {url: "google.*weather"}}
+    expect_args: {"open_url|browser_open": {url: "google.*weather"}}
   - id: battery
     utterance: "am I plugged in?"
     expect_any_tool: [system_status, run_powershell]
