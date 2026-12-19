@@ -37,6 +37,7 @@ EXAMPLES: dict[str, list[str]] = {
         "run work mode every weekday at 9",
         "start my morning routine when I log in",
         "every day at 7 run news mode",
+        "run work mode when I connect to the office wifi",
     ],
     "unschedule_routine": ["stop running work mode automatically", "cancel the schedule for my morning routine"],
     "read_window": [

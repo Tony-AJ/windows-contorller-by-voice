@@ -320,11 +320,41 @@ WHEN = re.compile(
 )
 
 
+# "wifi Office Net": run when Windows connects to that network. Names keep their case (the event filter is exact) and
+# are limited to characters that are safe inside the XPath query.
+WIFI = re.compile(
+    r"^(?:wi-?fi|on wi-?fi|network|connect(?:ed)? to)\s+(?P<net>[A-Za-z0-9 _.\-()]{1,32})$", re.IGNORECASE
+)
+NETWORK_LOG = "Microsoft-Windows-NetworkProfile/Operational"
+WHEN_HELP = "when is 'daily HH:MM', 'weekdays HH:MM', 'weekly mon HH:MM', 'logon' or 'wifi <network name>'"
+
+
+def normalise_when(when: str) -> str:
+    """The stored form of `when`: lower case, except a Wi-Fi network's name. ToolError if it is not understood."""
+    raw = " ".join(when.split())
+    wifi = WIFI.match(raw)
+    if wifi:
+        return f"wifi {wifi['net'].strip()}"
+    if not WHEN.match(raw.lower()):
+        raise ToolError(WHEN_HELP)
+    return raw.lower()
+
+
+def wifi_query(network: str) -> str:
+    """Event 10000 = connected. Its Name is the Windows profile name, Description the network's own name (SSID)."""
+    return (
+        f"*[System[Provider[@Name='Microsoft-Windows-NetworkProfile'] and EventID=10000]] and "
+        f"*[EventData[Data[@Name='Name']='{network}' or Data[@Name='Description']='{network}']]"
+    )
+
+
 def schtasks_args(name: str, when: str, command: str) -> list[str]:
-    m = WHEN.match(when.strip().lower())
-    if not m:
-        raise ToolError("when is 'daily HH:MM', 'weekdays HH:MM', 'weekly mon HH:MM' or 'logon'")
+    when = normalise_when(when)
     base = ["schtasks", "/Create", "/F", "/TN", f"{TASK_FOLDER}\\{name}", "/TR", command]
+    wifi = WIFI.match(when)
+    if wifi:
+        return [*base, "/SC", "ONEVENT", "/EC", NETWORK_LOG, "/MO", wifi_query(wifi["net"])]
+    m = WHEN.match(when)
     if m["logon"]:
         return [*base, "/SC", "ONLOGON"]
     at = f"{int(m['h']):02d}:{m['m']}"
@@ -350,7 +380,7 @@ def _schtasks(args: list[str]) -> str:
 
 
 def is_logon(when: str) -> bool:
-    m = WHEN.match(when.strip().lower())
+    m = WHEN.match(" ".join(when.split()).lower())
     return bool(m and m["logon"])
 
 
@@ -386,7 +416,8 @@ def unschedule(name: str, runner=None, reg=None) -> None:
 class ScheduleRoutine(Tool):
     name = "schedule_routine"
     description = (
-        "Run a saved routine automatically: when = 'daily 09:00', 'weekdays 08:30', 'weekly mon 10:00' or 'logon'. "
+        "Run a saved routine automatically: when = 'daily 09:00', 'weekdays 08:30', 'weekly mon 10:00', 'logon' "
+        "or 'wifi <network name>' (each time the laptop connects to that network). "
         "Only routines whose steps need no confirmation can be scheduled."
     )
     parameters = {
@@ -410,8 +441,7 @@ class ScheduleRoutine(Tool):
             raise ToolError(f"no routine called {args['name']!r}")
         if self.manager.check(routine.steps) >= RiskTier.DESTRUCTIVE:
             raise ToolError(f"{routine.name} has steps that need confirmation; scheduled routines run unattended")
-        when = args["when"].strip().lower()
-        schtasks_args(routine.name, when, "")  # validates `when` before anything changes
+        when = normalise_when(args["when"])  # validates `when` before anything changes
         apply_schedule(routine.name, when, self.runner, self.reg)
         previous = routine.schedule
         routine.schedule = when

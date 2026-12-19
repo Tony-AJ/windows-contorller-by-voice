@@ -181,3 +181,28 @@ def test_superseded_tools_are_withheld_after_their_replacement_runs():
               confirmer=lambda d, t: False)  # fmt: skip
     a.run("x")
     assert seen_tools == [["echo", "newer"], ["newer"]]
+
+
+class Clicker(Tool):
+    name = "click"
+    description = "Click."
+    risk = RiskTier.REVERSIBLE
+
+    def __init__(self):
+        self.runs = 0
+
+    def run(self, args):
+        self.runs += 1
+        return ToolResult(True, "clicked")
+
+
+def test_claimed_action_without_a_call_is_sent_back_once():
+    clicker = Clicker()
+    script = [call("echo", text="page"), "I've clicked the link for you.", call("click"), "Done, I clicked it."]
+    r = agent(script, Echo(), clicker).run("open the first result")
+    assert clicker.runs == 1 and r.answer == "Done, I clicked it."
+
+
+def test_claim_nudge_happens_only_once():
+    r = agent([call("echo", text="page"), "I clicked it.", "I clicked it, really."], Echo(), Clicker()).run("x")
+    assert r.answer == "I clicked it, really." and r.stop_reason == "answered"

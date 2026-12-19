@@ -295,3 +295,23 @@ def test_startup_toggle_uses_its_own_value():
     assert reg.values["Jarvis"].endswith("--voice") and "off" not in startup.status(reg)
     startup.disable(reg)
     assert reg.values == {"OneDrive": "keep me"}
+
+
+def test_wifi_schedule_uses_a_network_event_trigger(tmp_path):
+    agent, manager, _, _ = setup(tmp_path)
+    calls, reg = [], FakeRunKey()
+    schedule = routines.ScheduleRoutine(manager, runner=calls.append, reg=reg)
+    manager.store.put(Routine("office", [step("volume", x=5)]))
+    result = schedule.run({"name": "office", "when": "Wi-Fi  Office Net"})
+    assert result.ok and manager.store.find("office").schedule == "wifi Office Net"  # the name keeps its case
+    create = calls[-1]
+    assert create[create.index("/SC") + 1] == "ONEVENT"
+    assert create[create.index("/EC") + 1] == "Microsoft-Windows-NetworkProfile/Operational"
+    query = create[create.index("/MO") + 1]
+    assert "EventID=10000" in query and "'Office Net'" in query
+
+
+@pytest.mark.parametrize("bad", ["wifi Bob's net", 'wifi x"]', "wifi " + "a" * 40, "wifi "])
+def test_wifi_names_that_could_break_the_query_are_refused(bad):
+    with pytest.raises(ToolError):
+        routines.normalise_when(bad)
