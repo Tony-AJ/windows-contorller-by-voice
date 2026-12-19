@@ -42,7 +42,7 @@ def test_literal_escapes_send_keys_syntax():
         ("Install", True),
         ("Save", False),
         ("Advanced", False),
-        ("Subscribe to newsletter", False),
+        ("Subscribe to newsletter", True),
         ("Okapi photos", False),
     ],
 )

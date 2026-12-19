@@ -210,6 +210,9 @@ def _is_search_field(el: Any) -> bool:
 
 
 class _BrowserTool(Tool):
+    # Once Jarvis works in its browser, the desktop tools and open_url only confuse the model.
+    supersedes = ("click", "type_into", "select_option", "read_window", "press_keys", "read_screen", "open_url")
+
     def __init__(self, session: BrowserSession):
         self.session = session
 
@@ -218,7 +221,8 @@ class BrowserOpen(_BrowserTool):
     name = "browser_open"
     description = (
         "Open a web page in Jarvis's own browser window, where Jarvis can read and operate it (browser_read, "
-        "browser_click, browser_type). For a web search use https://www.bing.com/search?q=<words>."
+        "browser_click, browser_type). For a web search use https://www.bing.com/search?q=<words>. "
+        "Never ask the user for names of fields or buttons: browser_read shows them."
     )
     parameters = {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}
     risk = RiskTier.REVERSIBLE
@@ -287,7 +291,7 @@ class BrowserClick(_BrowserTool):
             return name, page.title()
 
         name, title = self.session.call(click)
-        return ToolResult(True, f"Clicked {name!r}. Now on: {title}.")
+        return ToolResult(True, f"Clicked {name!r}. Now on: {title}. Call browser_read to see the page.")
 
 
 class BrowserType(_BrowserTool):
@@ -338,7 +342,7 @@ class BrowserType(_BrowserTool):
 
         title = self.session.call(type_)
         done = " and submitted" if submit else ""
-        return ToolResult(True, f"Typed into {field!r}{done}. Page: {title}.")
+        return ToolResult(True, f"Typed into {field!r}{done}. Page: {title}. Call browser_read to see it.")
 
 
 class BrowserSelect(_BrowserTool):

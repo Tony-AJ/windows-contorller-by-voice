@@ -269,7 +269,10 @@ def check_url(raw: str) -> str:
 
 class OpenUrl(Tool):
     name = "open_url"
-    description = "Open a web address (http or https) in the default browser. For a web search, pass a search URL."
+    description = (
+        "Show a web page to the user in their own default browser. Jarvis cannot read or operate it there: "
+        "to look something up or use a website, use browser_open instead."
+    )
     parameters = {
         "type": "object",
         "properties": {"url": {"type": "string"}},

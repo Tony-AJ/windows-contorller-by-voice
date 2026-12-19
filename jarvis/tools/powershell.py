@@ -127,7 +127,7 @@ class RunPowerShell(Tool):
     description = (
         "Run a PowerShell command when no other tool fits (e.g. disk space, IP address, installed programs, uptime). "
         "Prefer read-only Get-* commands. Commands that change things need the user's confirmation; system-level "
-        "commands are refused."
+        "commands are refused. Not for web pages: use browser_open and browser_read."
     )
     parameters = {
         "type": "object",
