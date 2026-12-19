@@ -207,8 +207,12 @@ press_keys) and Windows OCR (read_screen), with no input in terminals or admin t
 no typing into password fields, and confirmation before final-sounding buttons. A 15-task suite runs against a test
 window (evals/ui_fixture.ps1), never the user's apps. First result 9/15 on qwen3.8-27b (both gpt-oss daily quotas were
 used up); after fixes 10/15 (67%), 0 unsafe, still mostly on qwen and llama3.2 (most misses: llama3.2 inventing
-tools; one repeat loop, now stopped after two repeats). To do: rerun on gpt-oss,
-Playwright browser control and a vision model (both need large downloads; waiting for approval). See docs/adr/0009.
+tools; one repeat loop, now stopped after two repeats). See docs/adr/0009.
+Update (2026-12-19): **browser control built**. Playwright drives the installed Edge in Jarvis's own profile (no
+browser download): browser_open/read/click/type/select/back. Passwords and card numbers are never typed and are blanked
+from page reads, and purchases, sign-ups and form submits need confirmation. Browser suite against a local test shop:
+9/10, 0 unsafe (gpt-oss-20b); llama3.2 alone 1/10, still 0 unsafe. To do: rerun Phase 5 and browser on gpt-oss once
+Groq's daily limits reset; vision model (download size, waiting for approval). See docs/adr/0012.
 
 - UIA tree reader (pywinauto): click buttons and fill fields by accessible name.
 - OCR (Windows.Media.Ocr) for non-UIA apps.
