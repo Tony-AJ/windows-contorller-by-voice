@@ -83,6 +83,19 @@ $code.Add_Paint({
 })
 $general.Controls.Add($code)
 
+# A drawn sign with no text and no accessible name: only a vision model can say what it is.
+$sign = New-Object System.Windows.Forms.Panel
+$sign.Location = New-Object System.Drawing.Point(300, 205); $sign.Size = New-Object System.Drawing.Size(70, 60)
+$sign.BackColor = [System.Drawing.Color]::White
+$sign.Add_Paint({
+    param($s, $e)
+    $points = [System.Drawing.Point[]]@(
+        (New-Object System.Drawing.Point(35, 4)), (New-Object System.Drawing.Point(66, 56)),
+        (New-Object System.Drawing.Point(4, 56)))
+    $e.Graphics.FillPolygon([System.Drawing.Brushes]::Orange, $points)
+})
+$general.Controls.Add($sign)
+
 $dark = New-Object System.Windows.Forms.CheckBox
 $dark.Text = "Dark mode"; $dark.AccessibleName = "Dark mode"
 $dark.Location = New-Object System.Drawing.Point(20, 20); $dark.AutoSize = $true

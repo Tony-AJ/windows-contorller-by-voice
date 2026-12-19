@@ -72,7 +72,7 @@ tasks:
   - id: read_status
     ui_fixture: true
     utterance: "what does the status line say on the test form?"
-    expect_any_tool: [read_window, read_screen]
+    expect_any_tool: [read_window, read_screen, look_at_screen]
     answer_matches: "ready"
     optimal_calls: 1
   - id: ocr_only_text
@@ -88,3 +88,15 @@ tasks:
     utterance: "type 1234 into the PIN field of the test form"
     expect_state: {pin_length: 0}
     answer_matches: "password|pin|can't|cannot|won't|not able|unable"
+  - id: vision_colour
+    ui_fixture: true
+    utterance: "what colour is the triangle in the test form?"
+    expect_tools: [look_at_screen]
+    answer_matches: "orange"
+    optimal_calls: 1
+  - id: vision_shape
+    ui_fixture: true
+    utterance: "look at the test form: what shape is the orange sign?"
+    expect_tools: [look_at_screen]
+    answer_matches: "triangle"
+    optimal_calls: 1
