@@ -27,6 +27,7 @@ FIELDS = [
           ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b")),
     Field("LOCAL_ONLY", "Privacy: local only (Ollama, no cloud)", "bool", "0"),
     Field("CONFIRM_FROM", "Ask before", "choice", "destructive", ("destructive", "reversible")),
+    Field("VISION_MODEL", "Local vision model (off disables)", "text", "gemma4:e2b"),
     Field("STT_MODEL", "Speech-to-text size", "choice", "base", ("tiny", "base", "small")),
     Field("WAKE_THRESHOLD", "Wake word sensitivity (lower = easier)", "float", "0.5", low=0.1, high=0.95),
     Field("HOTKEY", "Push-to-talk hotkey", "text", "ctrl+alt+j"),
@@ -88,6 +89,8 @@ def validate(key: str, value: str) -> str:
         from jarvis.voice.hotkey import parse
 
         parse(value)  # raises ValueError with a readable message
+    if key == "VISION_MODEL" and not re.fullmatch(r"off|[\w.\-/]+(:[\w.\-]+)?", value):
+        raise ValueError("Local vision model: an Ollama model name like gemma4:e2b, or off")
     if field.kind == "secret" and value and not re.fullmatch(r"[A-Za-z0-9_\-]{20,200}", value):
         raise ValueError("that does not look like an API key")
     return value
