@@ -53,6 +53,7 @@ MAX_TEXT = 2000
 
 # The eval restricts real UI actions to its own test window by setting this to a predicate on window handles.
 ALLOWED_WINDOW: Callable[[int], bool] | None = None
+TEST_WINDOW: int | None = None  # the eval's test window: stands in for "the whole screen" while confined
 
 
 def _proc(window: win.Window) -> str:
@@ -447,6 +448,56 @@ def ocr_image(image) -> str:
     return "\n".join(line.text for line in result.lines)
 
 
+def _dpi_aware() -> None:
+    """Window rectangles in real pixels, not scaled ones (else a 125% display crops the wrong area)."""
+    import ctypes
+
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def window_image(hwnd: int) -> Any:
+    """The window's own content (PrintWindow), even when other windows cover it.
+
+    Never a crop of the screen: a crop would include whatever lies on top, such as an editor showing a secret.
+    """
+    import ctypes
+
+    import win32gui
+    import win32ui
+    from PIL import Image
+
+    _dpi_aware()
+    left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+    width, height = right - left, bottom - top
+    if width <= 0 or height <= 0:
+        raise ToolError("that window is minimised; restore it first")
+    window_dc = win32gui.GetWindowDC(hwnd)
+    source = win32ui.CreateDCFromHandle(window_dc)
+    target = source.CreateCompatibleDC()
+    bitmap = win32ui.CreateBitmap()
+    try:
+        bitmap.CreateCompatibleBitmap(source, width, height)
+        target.SelectObject(bitmap)
+        if not ctypes.windll.user32.PrintWindow(hwnd, target.GetSafeHdc(), 2):  # 2 = PW_RENDERFULLCONTENT
+            raise ToolError("couldn't capture that window")
+        info = bitmap.GetInfo()
+        bits = bitmap.GetBitmapBits(True)
+        image = Image.frombuffer("RGB", (info["bmWidth"], info["bmHeight"]), bits, "raw", "BGRX", 0, 1)
+        box = image.getbbox()  # apps unaware of display scaling draw smaller than their window: trim the black
+        return image.crop(box) if box else image
+    finally:
+        win32gui.DeleteObject(bitmap.GetHandle())
+        target.DeleteDC()
+        source.DeleteDC()
+        win32gui.ReleaseDC(hwnd, window_dc)
+
+
 def capture(target: str) -> tuple[Any, str]:
     """A screenshot of one window (by title/app text) or of the whole screen, and what it shows.
 
@@ -454,18 +505,18 @@ def capture(target: str) -> tuple[Any, str]:
     """
     from PIL import ImageGrab
 
+    if not target.strip() and TEST_WINDOW is not None:
+        return window_image(TEST_WINDOW), "the test window"
     if target.strip():
         window = resolve_window(target)
         check_window(window, acting=False)
-        import win32gui
-
-        rect = win32gui.GetWindowRect(window.hwnd)
-        return ImageGrab.grab(bbox=rect, all_screens=True), window.title
+        return window_image(window.hwnd), window.title
     if ALLOWED_WINDOW is not None:
         raise ToolError("name the test window: the whole screen is outside the allowed test window")
     for w in win.list_windows():  # a visible secret window would be in the screenshot
         if _proc(w) in NO_READ:
             raise ToolError(f"{w.title or w.process} is open and holds secrets; read one window instead")
+    _dpi_aware()
     return ImageGrab.grab(all_screens=True), "the screen"
 
 
