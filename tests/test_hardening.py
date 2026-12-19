@@ -83,7 +83,7 @@ def test_settings_file_keeps_comments_and_validates(tmp_path):
         "# my settings\nGROQ_API_KEY=fake_key_for_tests_0123456789\nWAKE_THRESHOLD=0.5   # tune me\n", "utf-8"
     )
     assert current(env)["GROQ_API_KEY"] == ""  # never read back into the window
-    changed = update_env(env, {"WAKE_THRESHOLD": "0.35", "LOCAL_ONLY": "1", "GROQ_API_KEY": "", "NOTICES": "true"})
+    changed = update_env(env, {"WAKE_THRESHOLD": "0.35", "LOCAL_ONLY": "1", "GROQ_API_KEY": "", "NOTICES": "battery"})
     text = env.read_text("utf-8")
     assert "WAKE_THRESHOLD=0.35   # tune me" in text and text.startswith("# my settings")
     assert read_env(env)["GROQ_API_KEY"] == "fake_key_for_tests_0123456789"  # empty entry kept the key
