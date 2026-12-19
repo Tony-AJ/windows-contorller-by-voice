@@ -19,8 +19,17 @@ import numpy as np
 from jarvis.security.admin_password import AdminPassword, PasswordError
 
 DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
-SPOKEN = {w: str(i) for i, w in enumerate(DIGIT_WORDS)} | {"oh": "0", "o": "0", "for": "4", "to": "2", "too": "2",
-                                                          "won": "1", "ate": "8", "tree": "3", "free": "3"}
+SPOKEN = {w: str(i) for i, w in enumerate(DIGIT_WORDS)} | {
+    "oh": "0",
+    "o": "0",
+    "for": "4",
+    "to": "2",
+    "too": "2",
+    "won": "1",
+    "ate": "8",
+    "tree": "3",
+    "free": "3",
+}
 VOICE_TRIES = 2
 STT_PROMPT = "Jarvis, verify me: seven four two nine."
 
@@ -94,10 +103,14 @@ class AdminGate:
         digits = make_challenge()
         self.out(f'Say: "Jarvis, verify me: {say_digits(digits)}"')
         audio = self.recorder()
+        if audio is None or not len(audio):
+            return GateResult(False, "voice", "I did not hear anything.")
+        if audio.dtype == np.int16:  # the voice assistant's microphone gives 16-bit samples
+            audio = audio.astype(np.float32) / 32768.0
         pcm = (np.clip(audio, -1, 1) * 32767).astype(np.int16)  # the transcriber takes 16-bit samples
         heard = self.transcriber().transcribe(pcm)
         if not spoken_matches(heard, digits):
-            return GateResult(False, "voice", f"I heard \"{heard or '(nothing)'}\", not the digits {digits}.")
+            return GateResult(False, "voice", f'I heard "{heard or "(nothing)"}", not the digits {digits}.')
         try:
             embedding = self.model().embed(audio)
         except ValueError as exc:
@@ -152,3 +165,90 @@ def verify_interactive(data_dir: Path, out=print) -> bool:
     result = gate.verify()
     out("VERIFIED via " + result.method + "." if result.ok else "NOT verified.")
     return result.ok
+
+
+class AdminApprover:
+    """Called by the agent before every admin action: the owner says yes to that exact action, then passes the gate.
+
+    `confirm(description) -> bool` asks the yes/no question; the gate then checks who answered. Nothing is cached:
+    every admin action is checked on its own.
+    """
+
+    def __init__(self, gate: AdminGate, confirm, out=print):
+        self.gate = gate
+        self.confirm = confirm
+        self.out = out
+
+    def __call__(self, description: str) -> bool:
+        if not self.confirm(description):
+            self.out("Admin action cancelled.")
+            return False
+        result = self.gate.verify()
+        self.out("Verified. Going ahead." if result.ok else "Not verified, so I will not do that.")
+        return result.ok
+
+
+def text_approver(data_dir: Path, out=print) -> AdminApprover:
+    """Keyboard sessions: type yes, then say the digits into the microphone (Enter/Enter) or type the password."""
+    import getpass
+
+    from jarvis.voice.enroll import record_until_enter
+
+    def recorder():
+        input("  Press Enter, then say the line. ")
+        return record_until_enter()
+
+    def confirm(description: str) -> bool:
+        answer = input(f"  ADMIN ACTION: {description}. Type yes to continue: ").strip().lower()
+        return answer in ("y", "yes")
+
+    gate = AdminGate(data_dir, recorder=recorder, ask_password=getpass.getpass, out=out)
+    return AdminApprover(gate, confirm, out)
+
+
+def ask_password_dialog(prompt: str) -> str:
+    """A small always-on-top window with a hidden field: the password is typed, never spoken."""
+    import tkinter as tk
+
+    value = {"text": ""}
+    root = tk.Tk()
+    root.title("Jarvis admin check")
+    root.attributes("-topmost", True)
+    root.resizable(False, False)
+    tk.Label(root, text=prompt.strip().rstrip(":") + ":", padx=14, pady=8).pack()
+    entry = tk.Entry(root, show="\u2022", width=32)
+    entry.pack(padx=14)
+    entry.focus_force()
+
+    def done(_=None):
+        value["text"] = entry.get()
+        root.destroy()
+
+    entry.bind("<Return>", done)
+    root.bind("<Escape>", lambda _: root.destroy())
+    tk.Button(root, text="OK", width=10, command=done).pack(pady=10)
+    root.after(120000, root.destroy)  # give up after two minutes
+    root.mainloop()
+    return value["text"]
+
+
+def voice_approver(data_dir: Path, speak, listen_text, listen_audio, log=print) -> AdminApprover:
+    """Voice sessions: spoken yes, spoken digits, and a typed password window as the fallback."""
+    from jarvis.voice.confirm import is_yes
+
+    def say(text: str) -> None:
+        log("  admin: " + text)
+        speak(text)
+
+    def confirm(description: str) -> bool:
+        say(f"Admin action: {description}. Say yes to continue.")
+        answer = listen_text()
+        log(f"  admin confirm: heard {answer!r}")
+        return is_yes(answer)
+
+    def ask_password(prompt: str) -> str:
+        say("Please type your admin password in the window.")
+        return ask_password_dialog(prompt)
+
+    gate = AdminGate(data_dir, recorder=listen_audio, ask_password=ask_password, out=say)
+    return AdminApprover(gate, confirm, say)
