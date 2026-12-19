@@ -23,6 +23,9 @@ OPEN_VERBS = re.compile(r"\b(open|launch|start|run|bring up|switch to|go to|show
 PROJECT_WORDS = re.compile(r"\b(project|repo|repository|codebase)\b", re.IGNORECASE)
 
 
+ADMIN_REFUSAL = re.compile(r"\badmin(istrator)? (approval|check|rights|permission)", re.IGNORECASE)
+
+
 @dataclass
 class Prepared:
     tool_names: list[str] | None
@@ -95,6 +98,12 @@ class Memory:
         return names[:k]
 
     def record_turn(self, request: str, result: Any) -> None:
+        calls = getattr(result, "tool_calls", [])
+        answer = getattr(result, "answer", "")
+        # An admin check the owner did not pass says nothing about the next request; remembered, it teaches the
+        # model to refuse admin actions by itself (seen 2026-12-19).
+        if any(c.get("admin") and not c.get("ok") for c in calls) or (not calls and ADMIN_REFUSAL.search(answer)):
+            return
         self.episodes.record(
             request, getattr(result, "tool_calls", []), getattr(result, "answer", ""), getattr(result, "via", "")
         )
