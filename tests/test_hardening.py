@@ -143,3 +143,12 @@ def test_credentials_are_hidden_from_every_observation():
     assert key[:8] not in out and "GROQ_API_KEY=[secret hidden]" in out
     assert "LLM_MODEL=openai/gpt-oss" in out and "The password field is empty." in out
     assert neutralise("token: abc123") == "token: [secret hidden]"
+
+
+def test_local_only_defaults_to_the_local_vision_capable_model():
+    from jarvis.config import Settings
+    from jarvis.llm.providers import from_settings
+
+    s = Settings(llm_provider="groq", llm_model="openai/gpt-oss-120b", local_only=True)
+    provider = from_settings(s)
+    assert (provider.name, provider.model) == ("ollama", "gemma4:e2b")

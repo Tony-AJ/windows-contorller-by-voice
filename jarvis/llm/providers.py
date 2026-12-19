@@ -33,7 +33,7 @@ DEFAULT_BASE_URLS = {
     "ollama": "http://localhost:11434/v1",
 }
 KEY_ENV = {"groq": "GROQ_API_KEY"}
-DEFAULT_MODELS = {"groq": "openai/gpt-oss-120b", "ollama": "llama3.2:latest"}
+DEFAULT_MODELS = {"groq": "openai/gpt-oss-120b", "ollama": "gemma4:e2b"}  # gemma4: also the vision model, one load
 PROVIDERS = ("mock", "groq", "ollama")
 RATE_LIMIT_MAX_WAITS = 6
 CONTEXT_MARKERS = (
@@ -538,13 +538,13 @@ def from_settings(settings: Any, transport: httpx.BaseTransport | None = None) -
     chain: list[Any] = []
     errors: list[str] = []
     specs = [(settings.llm_provider, settings.llm_model)]
-    # comma-separated, tried in order: e.g. "groq,ollama" with "openai/gpt-oss-20b,llama3.2:latest"
+    # comma-separated, tried in order: e.g. "groq,ollama" with "openai/gpt-oss-20b,gemma4:e2b"
     names = [n.strip() for n in settings.llm_fallback_provider.split(",") if n.strip()]
     models = [m.strip() for m in settings.llm_fallback_model.split(",")]
     specs += [(name, models[i] if i < len(models) else "") for i, name in enumerate(names)]
     if getattr(settings, "local_only", False):
         # privacy mode: only the local model, whatever the chain says
-        specs = [(n, m) for n, m in specs if n == "ollama"] or [("ollama", "llama3.2:latest")]
+        specs = [(n, m) for n, m in specs if n == "ollama"] or [("ollama", DEFAULT_MODELS["ollama"])]
     for name, model in specs:
         try:
             chain.append(build(name, model, url(name), **common))
