@@ -30,6 +30,7 @@ voice = [
     "numpy>=1.26",
 ]
 memory = ["onnxruntime>=1.18", "tokenizers>=0.19", "huggingface_hub>=0.23"]
+speaker = ["onnxruntime>=1.18", "huggingface_hub>=0.23", "kaldi-native-fbank>=1.20", "av>=11"]
 ui = [
     "pywinauto>=0.6.8",
     "winrt-runtime>=2.0",
