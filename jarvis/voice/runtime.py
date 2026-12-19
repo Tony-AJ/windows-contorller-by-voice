@@ -68,7 +68,16 @@ def run_voice(settings: Settings, build_session, tray: bool = True, speak: bool 
 
     from jarvis import notices
 
-    notifier = notices.build(settings.notices, lambda text: tts.say(text), settings.battery_warn)
+    feed = None
+    if "meetings" in settings.notices and settings.calendar_url:
+        from jarvis.calendar_feed import CalendarFeed
+
+        try:
+            feed = CalendarFeed(settings.calendar_url, settings.data_dir / "calendar.ics")
+        except ValueError:
+            print("Meeting notices off: CALENDAR_URL is not a calendar link.")
+    notifier = notices.build(settings.notices, lambda text: tts.say(text), settings.battery_warn, feed,
+                             settings.meeting_warn)  # fmt: skip
     if notifier:
         notifier.start()
 
