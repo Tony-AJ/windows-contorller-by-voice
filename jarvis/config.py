@@ -45,6 +45,8 @@ class Settings:
     battery_warn: int = 20
     local_only: bool = False  # privacy: no cloud LLM or speech-to-text; nothing you say or see leaves the laptop
     confirm_from: str = "destructive"  # destructive (default) | reversible: also confirm every change
+    calendar_url: str = ""  # private iCal link of a published calendar (a secret)
+    meeting_warn: int = 5  # minutes before a meeting, for NOTICES=meetings
     vision_model: str = "gemma4:e2b"  # local Ollama model that looks at screenshots; "off" disables
 
     @classmethod
@@ -77,4 +79,6 @@ class Settings:
             local_only=_get("LOCAL_ONLY", "0").lower() in ("1", "true", "yes", "on"),
             confirm_from=_get("CONFIRM_FROM", "destructive").lower(),
             vision_model=_get("VISION_MODEL", "gemma4:e2b"),
+            calendar_url=_get("CALENDAR_URL"),
+            meeting_warn=int(_get("MEETING_WARN", "5")),
         )

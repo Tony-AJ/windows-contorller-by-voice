@@ -237,8 +237,10 @@ demonstration, run by name (fast path) or paraphrase, plan confirmation once per
 (daily / weekdays / weekly / logon) that refuse routines needing confirmation, headless `jarvis --routine`, opt-in battery
 notice. A real Task Scheduler task was created, run and deleted without admin rights. Wi-Fi triggers added
 (2026-12-19): "run work mode when I connect to Office Net" becomes a Task Scheduler event trigger (no admin rights,
-fires while Jarvis is closed; checked against the laptop's real connect events). Meeting reminders are not built yet
-(need a calendar choice). See docs/adr/0010.
+fires while Jarvis is closed; checked against the laptop's real connect events). Reminders and calendar added
+(2026-12-19): local reminders ("remind me tomorrow at 3pm") as one-time scheduled tasks that speak and notify, even
+offline and with Jarvis closed; the new Outlook's published iCal link for "what's on today" and a spoken heads-up before
+meetings, from a saved copy when offline. Phase 6 is complete. See docs/adr/0010 and 0014.
 
 - Named routines ("work mode" = open apps, snap layout, Do Not Disturb, playlist).
 - Scheduled and event triggers (Task Scheduler, on login, on Wi-Fi network).

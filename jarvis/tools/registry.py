@@ -56,7 +56,15 @@ def default_registry(journal: Any = None, memory: Any = None, routines: Any = No
 
     for tool in browser.build():
         registry.register(tool)
+    from jarvis import reminders
     from jarvis.tools import vision
+
+    for tool in reminders.build():
+        registry.register(tool)
+    from jarvis import calendar_feed
+
+    for tool in calendar_feed.build():
+        registry.register(tool)
 
     for tool in vision.build():
         registry.register(tool)

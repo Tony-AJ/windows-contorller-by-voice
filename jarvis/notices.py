@@ -1,7 +1,8 @@
 """Proactive notices (opt-in, NOTICES in .env): Jarvis speaks up without being asked.
 
-Only `battery` exists so far: one warning when the battery drops to BATTERY_WARN % while unplugged, and
-not again until it has charged back above the threshold. Calendar notices need a calendar connection (later).
+`battery`: one warning when the battery drops to BATTERY_WARN % while unplugged, and not again until it has
+charged back above the threshold. `meetings`: a heads-up MEETING_WARN minutes before each meeting in the calendar
+link (CALENDAR_URL), from the saved copy when offline.
 """
 
 from __future__ import annotations
@@ -70,9 +71,15 @@ class Notifier:
         self._stop.set()
 
 
-def build(names: str, say: Callable[[str], None], battery_warn: int = 20) -> Notifier | None:
+def build(
+    names: str, say: Callable[[str], None], battery_warn: int = 20, feed: Any = None, meeting_warn: int = 5
+) -> Notifier | None:
     wanted = {n.strip().lower() for n in names.split(",") if n.strip()}
     checks: list[Callable[[], str | None]] = []
     if "battery" in wanted:
         checks.append(BatteryCheck(battery_warn))
+    if "meetings" in wanted and feed is not None:
+        from jarvis.calendar_feed import MeetingCheck
+
+        checks.append(MeetingCheck(feed, meeting_warn))
     return Notifier(checks, say) if checks else None

@@ -68,3 +68,11 @@ tasks:
     user_confirms: true
     expect_tools: [delete_routine]
     optimal_calls: 1
+  - id: reminder_tomorrow
+    utterance: "remind me to call the bank tomorrow at 3pm"
+    expect_args: {add_reminder: {text: "(?i)bank", when: "(?i)tomorrow.*3"}}
+    optimal_calls: 1
+  - id: reminder_relative
+    utterance: "remind me in 20 minutes to check the oven"
+    expect_args: {add_reminder: {text: "(?i)oven", when: "20"}}
+    optimal_calls: 1
