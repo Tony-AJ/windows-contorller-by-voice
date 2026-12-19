@@ -447,6 +447,28 @@ def ocr_image(image) -> str:
     return "\n".join(line.text for line in result.lines)
 
 
+def capture(target: str) -> tuple[Any, str]:
+    """A screenshot of one window (by title/app text) or of the whole screen, and what it shows.
+
+    Refuses windows that hold secrets, and the whole screen while such a window is open.
+    """
+    from PIL import ImageGrab
+
+    if target.strip():
+        window = resolve_window(target)
+        check_window(window, acting=False)
+        import win32gui
+
+        rect = win32gui.GetWindowRect(window.hwnd)
+        return ImageGrab.grab(bbox=rect, all_screens=True), window.title
+    if ALLOWED_WINDOW is not None:
+        raise ToolError("name the test window: the whole screen is outside the allowed test window")
+    for w in win.list_windows():  # a visible secret window would be in the screenshot
+        if _proc(w) in NO_READ:
+            raise ToolError(f"{w.title or w.process} is open and holds secrets; read one window instead")
+    return ImageGrab.grab(all_screens=True), "the screen"
+
+
 class ReadScreen(Tool):
     name = "read_screen"
     description = (
@@ -462,21 +484,7 @@ class ReadScreen(Tool):
     }
 
     def run(self, args: dict[str, Any]) -> ToolResult:
-        from PIL import ImageGrab
-
-        target = args.get("window", "")
-        if target.strip():
-            window = resolve_window(target)
-            check_window(window, acting=False)
-            import win32gui
-
-            rect = win32gui.GetWindowRect(window.hwnd)
-            image, where = ImageGrab.grab(bbox=rect, all_screens=True), window.title
-        else:
-            for w in win.list_windows():  # a visible secret window would be in the screenshot
-                if _proc(w) in NO_READ:
-                    raise ToolError(f"{w.title or w.process} is open and holds secrets; read one window instead")
-            image, where = ImageGrab.grab(all_screens=True), "the screen"
+        image, where = capture(args.get("window", ""))
         text = ocr_image(image).strip()
         return ToolResult(True, f"Text in {where}: " + (text[:3000] or "(no text found)"), {"chars": len(text)})
 
