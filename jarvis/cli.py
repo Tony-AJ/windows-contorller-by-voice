@@ -11,7 +11,7 @@ from jarvis.llm.providers import LLMError, from_settings
 from jarvis.orchestrator.agent_loop import Agent, Limits
 from jarvis.orchestrator.audit import AuditLog
 from jarvis.orchestrator.fast_path import FastPath
-from jarvis.orchestrator.policy import Confirmer
+from jarvis.orchestrator.policy import Confirmer, Policy
 from jarvis.orchestrator.session import Session
 from jarvis.orchestrator.undo import UndoJournal
 from jarvis.tools.base import RiskTier
@@ -57,6 +57,7 @@ def build_agent(settings: Settings, confirmer: Confirmer = ask_user, memory=None
         confirmer=confirmer,
         audit=AuditLog(settings.data_dir / "audit.jsonl"),
         limits=Limits(settings.agent_max_steps, settings.agent_max_input_tokens),
+        policy=Policy.from_setting(settings.confirm_from),
     )
     routines.bind(agent)
     agent.routines = routines

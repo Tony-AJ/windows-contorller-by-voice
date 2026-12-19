@@ -498,6 +498,9 @@ def from_settings(settings: Any, transport: httpx.BaseTransport | None = None) -
     names = [n.strip() for n in settings.llm_fallback_provider.split(",") if n.strip()]
     models = [m.strip() for m in settings.llm_fallback_model.split(",")]
     specs += [(name, models[i] if i < len(models) else "") for i, name in enumerate(names)]
+    if getattr(settings, "local_only", False):
+        # privacy mode: only the local model, whatever the chain says
+        specs = [(n, m) for n, m in specs if n == "ollama"] or [("ollama", "llama3.2:latest")]
     for name, model in specs:
         try:
             chain.append(build(name, model, url(name), **common))

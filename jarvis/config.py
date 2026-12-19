@@ -43,6 +43,8 @@ class Settings:
     hotkey: str = "ctrl+alt+j"  # push-to-talk; empty disables
     notices: str = ""  # opt-in proactive notices, comma-separated: battery
     battery_warn: int = 20
+    local_only: bool = False  # privacy: no cloud LLM or speech-to-text; nothing you say or see leaves the laptop
+    confirm_from: str = "destructive"  # destructive (default) | reversible: also confirm every change
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -71,4 +73,6 @@ class Settings:
             hotkey=_get("HOTKEY", "ctrl+alt+j"),
             notices=_get("NOTICES", ""),
             battery_warn=int(_get("BATTERY_WARN", "20")),
+            local_only=_get("LOCAL_ONLY", "0").lower() in ("1", "true", "yes", "on"),
+            confirm_from=_get("CONFIRM_FROM", "destructive").lower(),
         )
