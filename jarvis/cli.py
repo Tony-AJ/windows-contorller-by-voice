@@ -113,6 +113,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--startup", choices=["on", "off", "status"], help="start Jarvis (voice) at sign-in")
     parser.add_argument("--routine", help="run a saved routine without the LLM and exit (used by schedules)")
     parser.add_argument("--remind", metavar="ID", help="deliver a reminder now and exit (used by its scheduled task)")
+    parser.add_argument("--enroll-voice", nargs="?", const="", metavar="DIR",
+                        help="record your voice for admin actions (or use the audio files in DIR)")
     parser.add_argument("--trace", action="store_true", help="print the step trace")
     args = parser.parse_args(argv)
     # Windows consoles default to cp1252; model output often has characters outside it (e.g. U+202F).
@@ -139,6 +141,17 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.routine:
             return run_routine_headless(settings, args.routine)
+        if args.enroll_voice is not None:
+            from pathlib import Path
+
+            from jarvis.voice import enroll
+
+            if args.enroll_voice:
+                files = enroll.enroll_from_files(Path(args.enroll_voice), settings.data_dir)
+            else:
+                files = enroll.enroll_from_mic(settings.data_dir)
+            enroll.build_voiceprint(settings.data_dir, files)
+            return 0
         if args.remind:
             from jarvis import reminders
 
