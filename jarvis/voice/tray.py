@@ -33,14 +33,25 @@ def _image(color):
 
 
 class Tray:
-    def __init__(self, on_pause: Callable[[bool], None], on_quit: Callable[[], None]):
+    def __init__(
+        self,
+        on_pause: Callable[[bool], None],
+        on_quit: Callable[[], None],
+        on_open: Callable[[], None] | None = None,
+        on_settings: Callable[[], None] | None = None,
+    ):
         import pystray
 
         self._paused = False
         self._on_pause = on_pause
         self._on_quit = on_quit
+        self._on_settings = on_settings
         self._images = {key: _image(color) for key, color in COLORS.items()}
+        items = []
+        if on_open is not None:  # the app: double-clicking the icon opens the window
+            items.append(pystray.MenuItem("Open Jarvis", lambda icon, item: on_open(), default=True))
         menu = pystray.Menu(
+            *items,
             pystray.MenuItem("Pause listening", self._toggle, checked=lambda item: self._paused),
             pystray.MenuItem("Settings...", self._settings),
             pystray.MenuItem("Quit Jarvis", self._quit),
@@ -56,7 +67,18 @@ class Tray:
         self.icon.icon = self._images[key]
         self.icon.title = TITLES[key]
 
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    def set_paused(self, paused: bool) -> None:
+        self._paused = paused
+        self.show(State.IDLE)
+
     def _settings(self, icon, item) -> None:
+        if self._on_settings is not None:
+            self._on_settings()
+            return
         import subprocess
 
         from jarvis.startup import launcher
