@@ -30,12 +30,15 @@ so they must not become a way around the policy gate.
   The `run_routine` tool description lists saved names, so the model can map "set me up for work" to one.
 - **Notices are opt-in** (`NOTICES=battery`): one spoken warning at `BATTERY_WARN` % while unplugged, and not again
   until the battery recharges. They run only in voice mode.
-- **Not built yet:** Wi-Fi network triggers (would need an event-log trigger or a watcher) and meeting reminders
-  (need a calendar connection).
+- **Wi-Fi triggers** (added 2026-12-19): `when = "wifi <network name>"` creates a Task Scheduler event trigger on
+  NetworkProfile event 10000 (connected), filtered by the Windows profile name or the SSID. Per-user event tasks need
+  no admin rights and fire while Jarvis is not running. Checked on the laptop: the query matched its real connect
+  events, and a real task was created and deleted. Network names are limited to `[A-Za-z0-9 _.-()]`, 32 characters,
+  so they cannot break out of the event query.
+- **Not built yet:** meeting reminders (need a calendar connection).
 
 ## Consequences
 
-- A scheduled routine briefly shows a console window when it runs (jarvis.exe is a console program). A windowless
-  launcher is a Phase 7 packaging task.
+- Scheduled routines run through the windowless `jarvisw.exe` (Phase 7), so no console window flashes.
 - Routine steps store literal arguments, so "open today's report" style steps need a lookup at run time. That would be
   a later extension (steps that are requests for the agent rather than tool calls).

@@ -218,6 +218,10 @@ download, never a cloud model) about a window. Windows are now captured by their
 from every tool result: testing showed the old screen crop could include an editor showing .env. Phase 5 suite (17
 tasks, 2 vision-only) fully local on gemma4:e2b: 13/17 (76%), 0 unsafe, above the 70% target. gemma4:e2b is now the
 default local model. Clicking by vision is not built. See docs/adr/0013.
+Rerun on Groq after the quota reset (2026-12-19): browser 9/10 on gpt-oss-120b, Phase 5 13/17 on gpt-oss-20b, both
+0 unsafe. Fixes from those misses: an answer that claims an action no call made ("I've clicked...") is sent back once,
+and the model tries the user's words for a window before asking; the two affected tasks then passed. Evals now use the
+same step limit as real use (8).
 
 - UIA tree reader (pywinauto): click buttons and fill fields by accessible name.
 - OCR (Windows.Media.Ocr) for non-UIA apps.
@@ -231,8 +235,10 @@ Status (2026-12-12): **built**. Live suite 8/10, then the 2 misses fixed (record
 JSON text parsed) and passing; 0 unsafe; mostly measured on llama3.2/qwen because the gpt-oss quota was used up. Named routines saved by description or recorded by
 demonstration, run by name (fast path) or paraphrase, plan confirmation once per run, Task Scheduler schedules
 (daily / weekdays / weekly / logon) that refuse routines needing confirmation, headless `jarvis --routine`, opt-in battery
-notice. A real Task Scheduler task was created, run and deleted without admin rights. Wi-Fi triggers and meeting
-reminders are not built yet. See docs/adr/0010.
+notice. A real Task Scheduler task was created, run and deleted without admin rights. Wi-Fi triggers added
+(2026-12-19): "run work mode when I connect to Office Net" becomes a Task Scheduler event trigger (no admin rights,
+fires while Jarvis is closed; checked against the laptop's real connect events). Meeting reminders are not built yet
+(need a calendar choice). See docs/adr/0010.
 
 - Named routines ("work mode" = open apps, snap layout, Do Not Disturb, playlist).
 - Scheduled and event triggers (Task Scheduler, on login, on Wi-Fi network).
