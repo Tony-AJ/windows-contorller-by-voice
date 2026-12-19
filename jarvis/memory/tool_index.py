@@ -62,6 +62,12 @@ EXAMPLES: dict[str, list[str]] = {
         "what does this error message say",
         "read what is in the game window",
     ],
+    "look_at_screen": [
+        "what colour is the icon in this window",
+        "what does the picture on screen show",
+        "describe what you see on my screen",
+        "is there a red warning light in the app",
+    ],
     "window_action": [
         "switch to chrome",
         "minimize this",
@@ -134,7 +140,8 @@ GROUPS = [
         "schedule_routine",
         "unschedule_routine",
     ],
-    ["read_window", "click", "type_into", "select_option", "press_keys", "read_screen", "list_windows"],
+    ["read_window", "click", "type_into", "select_option", "press_keys", "read_screen", "look_at_screen"],
+    ["read_screen", "look_at_screen", "list_windows"],
     list(BROWSER),
     ["volume", "brightness", "media_control"],
     ["remember", "forget", "recall_memory"],
