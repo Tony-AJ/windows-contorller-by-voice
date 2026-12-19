@@ -121,6 +121,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--routine", help="run a saved routine without the LLM and exit (used by schedules)")
     parser.add_argument("--remind", metavar="ID", help="deliver a reminder now and exit (used by its scheduled task)")
     parser.add_argument("--set-password", action="store_true", help="set or change the admin password")
+    parser.add_argument("--app", action="store_true", help="open the Jarvis app (window, tray and voice)")
+    parser.add_argument("--hidden", action="store_true", help="with --app: start in the tray, window hidden")
+    parser.add_argument("--no-voice", action="store_true", help="with --app: typing only, no microphone")
+    parser.add_argument("--shortcuts", choices=["on", "off"], help="add or remove the Start menu and desktop shortcuts")
     parser.add_argument("--verify-me", action="store_true", help="try the admin voice/password check")
     parser.add_argument(
         "--enroll-voice",
@@ -155,6 +159,20 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.routine:
             return run_routine_headless(settings, args.routine)
+        if args.shortcuts:
+            from jarvis.app import shortcuts
+
+            if args.shortcuts == "on":
+                made = shortcuts.create()
+                print("Shortcuts added: " + ", ".join(str(p) for p in made) if made else "No shortcut could be made.")
+                return 0 if made else 1
+            gone = shortcuts.remove()
+            print(f"Removed {len(gone)} shortcut(s).")
+            return 0
+        if args.app:
+            from jarvis.app.window import run_app
+
+            return run_app(settings, hidden=args.hidden, voice=not args.no_voice)
         if args.verify_me:
             from jarvis.security.admin_gate import verify_interactive
 
