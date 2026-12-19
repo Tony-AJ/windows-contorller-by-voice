@@ -79,7 +79,9 @@ def test_settings_file_keeps_comments_and_validates(tmp_path):
     from jarvis.settings_file import current, read_env, update_env
 
     env = tmp_path / ".env"
-    env.write_text("# my settings\nGROQ_API_KEY=fake_key_for_tests_0123456789\nWAKE_THRESHOLD=0.5   # tune me\n", "utf-8")
+    env.write_text(
+        "# my settings\nGROQ_API_KEY=fake_key_for_tests_0123456789\nWAKE_THRESHOLD=0.5   # tune me\n", "utf-8"
+    )
     assert current(env)["GROQ_API_KEY"] == ""  # never read back into the window
     changed = update_env(env, {"WAKE_THRESHOLD": "0.35", "LOCAL_ONLY": "1", "GROQ_API_KEY": "", "NOTICES": "true"})
     text = env.read_text("utf-8")
@@ -91,3 +93,42 @@ def test_settings_file_keeps_comments_and_validates(tmp_path):
                 {"OLLAMA_BASE_URL": "http://evil"}, {"TTS_RATE": "loud"}):  # fmt: skip
         with pytest.raises(ValueError):
             update_env(env, bad)
+
+
+def fake_git(outputs):
+    from types import SimpleNamespace
+
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        key = " ".join(args[:3])
+        code, out = outputs.get(key, (0, ""))
+        return SimpleNamespace(returncode=code, stdout=out, stderr="")
+
+    return run, calls
+
+
+def test_update_refuses_local_changes():
+    from jarvis.update import update
+
+    run, calls = fake_git({"git status --porcelain": (0, " M jarvis/cli.py")})
+    assert update(run, say=lambda s: None) == 1
+    assert not any(a[:2] == ["git", "pull"] for a in calls)
+
+
+def test_update_fast_forwards_and_reinstalls():
+    from jarvis.update import update
+
+    run, calls = fake_git({"git rev-list --count": (0, "3")})
+    said = []
+    assert update(run, say=said.append) == 0
+    assert ["git", "pull", "--ff-only", "--quiet"] in calls and any("pip" in a for a in calls[-1])
+    assert "3 new" in said[-1]
+
+
+def test_update_noop_when_current():
+    from jarvis.update import update
+
+    run, calls = fake_git({"git rev-list --count": (0, "0")})
+    assert update(run, say=lambda s: None) == 0 and not any(a[:2] == ["git", "pull"] for a in calls)
