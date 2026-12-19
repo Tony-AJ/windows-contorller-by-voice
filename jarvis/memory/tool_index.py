@@ -63,6 +63,13 @@ EXAMPLES: dict[str, list[str]] = {
         "what does this error message say",
         "read what is in the game window",
     ],
+    "add_reminder": [
+        "remind me to call the bank tomorrow at 3pm",
+        "set a reminder for my meeting at 10",
+        "remind me in 20 minutes to check the oven",
+    ],
+    "list_reminders": ["what reminders do I have", "show my reminders"],
+    "cancel_reminder": ["cancel the bank reminder", "delete my reminder about the oven"],
     "look_at_screen": [
         "what colour is the icon in this window",
         "what does the picture on screen show",
@@ -144,6 +151,7 @@ GROUPS = [
     ["read_window", "click", "type_into", "select_option", "press_keys", "read_screen", "look_at_screen"],
     ["read_screen", "look_at_screen", "list_windows"],
     list(BROWSER),
+    ["add_reminder", "list_reminders", "cancel_reminder", "get_time"],
     ["volume", "brightness", "media_control"],
     ["remember", "forget", "recall_memory"],
     ["get_time", "system_status", "list_processes"],
