@@ -39,7 +39,15 @@ def run_voice(settings: Settings, build_session, tray: bool = True, speak: bool 
         speak=lambda text: tts.say(text, block=True),
         listen=lambda: holder["assistant"].listen_once(),
     )
-    session = build_session(confirmer)
+    from jarvis.security.admin_gate import voice_approver
+
+    admin = voice_approver(
+        settings.data_dir,
+        speak=lambda text: tts.say(text, block=True),
+        listen_text=lambda: holder["assistant"].listen_once(),
+        listen_audio=lambda: holder["assistant"].listen_audio_once(),
+    )
+    session = build_session(confirmer, admin)
     assistant = VoiceAssistant(
         mic, wake, endpointer, transcriber, tts, session.handle, chime=chime, follow_up_s=settings.follow_up_s
     )
