@@ -44,6 +44,9 @@ ui = [
 [project.scripts]
 jarvis = "jarvis.cli:main"
 
+[project.gui-scripts]
+jarvisw = "jarvis.cli:main"  # same program without a console window (start at sign-in, schedules)
+
 [tool.setuptools.packages.find]
 include = ["jarvis*"]
 

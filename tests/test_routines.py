@@ -255,3 +255,43 @@ def test_steps_sent_as_json_string_are_parsed(tmp_path):
     out, outcome = agent.execute("save_routine", {"name": "w", "steps": steps})
     assert outcome["ok"], out
     assert manager.store.find("w").steps == [{"tool": "volume", "args": {"x": 3}}]
+
+
+class FakeRunKey:
+    def __init__(self):
+        self.values = {}
+
+    def set(self, name, command):
+        self.values[name] = command
+
+    def get(self, name):
+        return self.values.get(name)
+
+    def delete(self, name):
+        return self.values.pop(name, None) is not None
+
+
+def test_logon_schedule_uses_run_key_not_task_scheduler(tmp_path):
+    agent, manager, _, _ = setup(tmp_path)
+    calls, reg = [], FakeRunKey()
+    schedule = routines.ScheduleRoutine(manager, runner=calls.append, reg=reg)
+    manager.store.put(Routine("hello", [step("volume", x=5)]))
+    assert schedule.run({"name": "hello", "when": "at login"}).ok
+    assert '--routine "hello"' in reg.values["Jarvis routine hello"]
+    assert all(c[1] == "/Delete" for c in calls)  # no Task Scheduler task created
+    schedule.run({"name": "hello", "when": "daily 07:00"})
+    assert "Jarvis routine hello" not in reg.values and calls[-1][1] == "/Create"
+    routines.unschedule("hello", calls.append, reg)
+    assert calls[-1][1] == "/Delete"
+
+
+def test_startup_toggle_uses_its_own_value():
+    from jarvis import startup
+
+    reg = FakeRunKey()
+    reg.values["OneDrive"] = "keep me"
+    assert "off" in startup.status(reg)
+    startup.enable(reg)
+    assert reg.values["Jarvis"].endswith("--voice") and "off" not in startup.status(reg)
+    startup.disable(reg)
+    assert reg.values == {"OneDrive": "keep me"}

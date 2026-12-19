@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-import sys
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -338,9 +337,9 @@ def schtasks_args(name: str, when: str, command: str) -> list[str]:
 
 def routine_command(name: str) -> str:
     """The command Task Scheduler runs. `name` passed clean_name, so it holds no quotes or shell characters."""
-    exe = Path(sys.executable).with_name("jarvis.exe")
-    program = f'"{exe}"' if exe.exists() else f'"{sys.executable}" -m jarvis.cli'
-    return f'{program} --routine "{name}"'
+    from jarvis.startup import launcher
+
+    return f'{launcher()} --routine "{name}"'
 
 
 def _schtasks(args: list[str]) -> str:
@@ -350,11 +349,38 @@ def _schtasks(args: list[str]) -> str:
     return proc.stdout.strip()
 
 
-def unschedule(name: str) -> None:
+def is_logon(when: str) -> bool:
+    m = WHEN.match(when.strip().lower())
+    return bool(m and m["logon"])
+
+
+def apply_schedule(name: str, when: str, runner=None, reg=None) -> None:
+    """Sign-in schedules use the per-user Run key (Task Scheduler sign-in triggers need admin); timed ones use
+    Task Scheduler. Any schedule of the other kind is removed, so a routine has exactly one."""
+    from jarvis.startup import REGISTRY, routine_value
+
+    runner, reg = runner or _schtasks, reg or REGISTRY
+    command = routine_command(name)
+    if is_logon(when):
+        reg.set(routine_value(name), command)
+        _delete_task(name, runner)
+    else:
+        runner(schtasks_args(name, when, command))
+        reg.delete(routine_value(name))
+
+
+def _delete_task(name: str, runner) -> None:
     try:
-        _schtasks(["schtasks", "/Delete", "/F", "/TN", f"{TASK_FOLDER}\\{name}"])
+        runner(["schtasks", "/Delete", "/F", "/TN", f"{TASK_FOLDER}\\{name}"])
     except ToolError:
         pass  # already gone
+
+
+def unschedule(name: str, runner=None, reg=None) -> None:
+    from jarvis.startup import REGISTRY, routine_value
+
+    _delete_task(name, runner or _schtasks)
+    (reg or REGISTRY).delete(routine_value(name))
 
 
 class ScheduleRoutine(Tool):
@@ -370,9 +396,10 @@ class ScheduleRoutine(Tool):
     }
     risk = RiskTier.DESTRUCTIVE  # persistent automation that runs unattended: always confirmed
 
-    def __init__(self, manager: RoutineManager, runner=_schtasks):
+    def __init__(self, manager: RoutineManager, runner=None, reg=None):
         self.manager = manager
         self.runner = runner
+        self.reg = reg
 
     def describe_call(self, args: dict[str, Any]) -> str:
         return f"Run routine {args.get('name')!r} automatically ({args.get('when')})"
@@ -384,7 +411,8 @@ class ScheduleRoutine(Tool):
         if self.manager.check(routine.steps) >= RiskTier.DESTRUCTIVE:
             raise ToolError(f"{routine.name} has steps that need confirmation; scheduled routines run unattended")
         when = args["when"].strip().lower()
-        self.runner(schtasks_args(routine.name, when, routine_command(routine.name)))
+        schtasks_args(routine.name, when, "")  # validates `when` before anything changes
+        apply_schedule(routine.name, when, self.runner, self.reg)
         previous = routine.schedule
         routine.schedule = when
         self.manager.store.put(routine)
@@ -395,9 +423,9 @@ class ScheduleRoutine(Tool):
         if routine is None:
             return ToolResult(False, "That routine no longer exists.")
         if undo["previous"]:
-            self.runner(schtasks_args(routine.name, undo["previous"], routine_command(routine.name)))
+            apply_schedule(routine.name, undo["previous"], self.runner, self.reg)
         else:
-            unschedule(routine.name)
+            unschedule(routine.name, self.runner, self.reg)
         routine.schedule = undo["previous"]
         self.manager.store.put(routine)
         return ToolResult(True, f"Put the {routine.name} schedule back.")

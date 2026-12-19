@@ -108,16 +108,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-memory", action="store_true", help="no memory, tool retrieval or system index")
     parser.add_argument("--reindex", action="store_true", help="rebuild the app/file/project index now and exit")
     parser.add_argument("--health", action="store_true", help="check the LLM providers and exit")
+    parser.add_argument("--startup", choices=["on", "off", "status"], help="start Jarvis (voice) at sign-in")
     parser.add_argument("--routine", help="run a saved routine without the LLM and exit (used by schedules)")
     parser.add_argument("--trace", action="store_true", help="print the step trace")
     args = parser.parse_args(argv)
     # Windows consoles default to cp1252; model output often has characters outside it (e.g. U+202F).
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
+    for stream in (sys.stdout, sys.stderr):  # None under the windowless launcher
+        if stream is not None and hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
 
     settings = Settings.from_env()
     try:
+        if args.startup:
+            from jarvis import startup
+
+            print({"on": startup.enable, "off": startup.disable, "status": startup.status}[args.startup]())
+            return 0
         if args.routine:
             return run_routine_headless(settings, args.routine)
         if args.voice:
