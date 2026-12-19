@@ -41,3 +41,33 @@ def test_confirm_from_can_only_be_stricter():
     for loose in ("read", "never", "system", ""):
         p = Policy.from_setting(loose)
         assert p.decide(RiskTier.DESTRUCTIVE) is Decision.CONFIRM and p.decide(RiskTier.SYSTEM) is Decision.DENY
+
+
+def test_supervise_restarts_then_gives_up(tmp_path):
+    import pytest
+
+    from jarvis.crash import supervise
+
+    log = tmp_path / "crash.log"
+    runs, restarts = [], []
+
+    def flaky():
+        runs.append(1)
+        if len(runs) < 3:
+            raise OSError("microphone unplugged")
+
+    assert supervise(flaky, lambda: restarts.append(1), log, say=lambda s: None) == 2
+    assert len(restarts) == 2 and log.read_text(encoding="utf-8").count("=== ") == 2
+
+    def always():
+        raise RuntimeError("bug")
+
+    with pytest.raises(RuntimeError):
+        supervise(always, lambda: None, log, max_restarts=3, say=lambda s: None, clock=lambda: 0.0)
+
+
+def test_crash_record_never_raises(tmp_path):
+    from jarvis.crash import record
+
+    record(tmp_path / "x" / "crash.log", ValueError("boom"))
+    assert "ValueError: boom" in (tmp_path / "x" / "crash.log").read_text(encoding="utf-8")

@@ -74,9 +74,21 @@ def run_voice(settings: Settings, build_session, tray: bool = True, speak: bool 
 
     keys = f", or press {settings.hotkey}" if hotkey else ""
     print(f"Ready in {time.perf_counter() - t0:.1f} s (STT {transcriber.name}). Say 'Hey Jarvis'{keys}.")
+    from jarvis import crash
+
+    crash_log = settings.data_dir / "crash.log"
+    crash.install(crash_log)
+
+    def restart_audio() -> None:  # a fresh input stream picks up a reconnected or changed microphone
+        mic.stop()
+        time.sleep(1.0)
+        mic.start()
+        endpointer.reset()
+        assistant.set_state(assistant.state.__class__.IDLE)
+
     mic.start()
     try:
-        assistant.run()
+        crash.supervise(assistant.run, restart_audio, crash_log, say=print)
     except KeyboardInterrupt:
         print()
     finally:
