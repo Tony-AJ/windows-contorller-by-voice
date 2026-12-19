@@ -236,23 +236,40 @@ def ask_password_dialog(prompt: str) -> str:
     return value["text"]
 
 
-def voice_approver(data_dir: Path, speak, listen_text, listen_audio, log=print) -> AdminApprover:
-    """Voice sessions: spoken yes, spoken digits, and a typed password window as the fallback."""
+def voice_approver(data_dir: Path, speak, listen_text, listen_audio, log=print, cue=None) -> AdminApprover:
+    """Voice sessions: spoken yes, spoken digits, and a typed password window as the fallback.
+
+    A beep (`cue`) marks the moment Jarvis starts listening; an answer said over Jarvis's own voice is not heard.
+    """
     from jarvis.voice.confirm import is_yes
 
     def say(text: str) -> None:
         log("  admin: " + text)
         speak(text)
 
+    def beep() -> None:
+        if cue is not None:
+            cue()
+
     def confirm(description: str) -> bool:
-        say(f"Admin action: {description}. Say yes to continue.")
-        answer = listen_text()
-        log(f"  admin confirm: heard {answer!r}")
-        return is_yes(answer)
+        say(f"Admin action: {description}. After the beep, say yes.")
+        for attempt in range(2):
+            beep()
+            answer = listen_text()
+            log(f"  admin confirm: heard {answer!r}")
+            if answer.strip():
+                return is_yes(answer)
+            if attempt == 0:
+                say("I didn't hear you. After the beep, say yes, or no.")
+        return False
+
+    def record():
+        beep()
+        return listen_audio()
 
     def ask_password(prompt: str) -> str:
         say("Please type your admin password in the window.")
         return ask_password_dialog(prompt)
 
-    gate = AdminGate(data_dir, recorder=listen_audio, ask_password=ask_password, out=say)
+    gate = AdminGate(data_dir, recorder=record, ask_password=ask_password, out=say)
     return AdminApprover(gate, confirm, say)
