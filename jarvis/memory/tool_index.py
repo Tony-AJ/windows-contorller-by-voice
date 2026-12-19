@@ -128,6 +128,14 @@ EXAMPLES: dict[str, list[str]] = {
     "recall_memory": ["what do you know about me", "what's my usual music app", "who is my manager"],
     "find_file": ["open the notes file", "find the file called report", "where is budget.xlsx"],
     "recent_files": ["what was I working on", "open the document I edited yesterday", "my recent files"],
+    "shutdown_pc": ["shut down the computer", "restart my laptop", "reboot in five minutes", "turn off the pc"],
+    "find_package": ["find vlc on winget", "what's the package id for firefox", "is 7zip installed as a package"],
+    "install_app": ["install vlc", "install firefox with winget", "download and install 7zip"],
+    "uninstall_app": ["uninstall spotify", "remove the zoom app", "get rid of that program completely"],
+    "service_status": ["is the print spooler running", "status of the windows update service"],
+    "set_service": ["stop the print spooler", "start the bluetooth service", "restart the audio service"],
+    "firewall_status": ["is my firewall on", "check the firewall"],
+    "set_firewall": ["turn off the firewall", "turn the firewall back on", "disable the firewall on public networks"],
 }
 
 BROWSER = ("browser_open", "browser_read", "browser_click", "browser_type", "browser_select", "browser_back")
@@ -161,6 +169,9 @@ GROUPS = [
     ["volume", "brightness", "media_control"],
     ["remember", "forget", "recall_memory"],
     ["get_time", "system_status", "list_processes"],
+    ["find_package", "install_app", "uninstall_app"],
+    ["service_status", "set_service"],
+    ["firewall_status", "set_firewall"],
 ]
 
 
