@@ -16,7 +16,7 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 $venv = ".venv\Scripts\python.exe"
 & $venv -m pip install --quiet --upgrade pip
 
-$extras = if ($Minimal) { "" } else { "[voice,memory,ui,browser,calendar,speaker]" }
+$extras = if ($Minimal) { "" } else { "[voice,memory,ui,browser,calendar,speaker,app]" }
 Write-Host "Installing Jarvis$extras ..."
 & $venv -m pip install --quiet -e ".$extras"
 
