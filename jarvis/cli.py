@@ -114,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--routine", help="run a saved routine without the LLM and exit (used by schedules)")
     parser.add_argument("--remind", metavar="ID", help="deliver a reminder now and exit (used by its scheduled task)")
     parser.add_argument("--set-password", action="store_true", help="set or change the admin password")
+    parser.add_argument("--verify-me", action="store_true", help="try the admin voice/password check")
     parser.add_argument("--enroll-voice", nargs="?", const="", metavar="DIR",
                         help="record your voice for admin actions (or use the audio files in DIR)")
     parser.add_argument("--trace", action="store_true", help="print the step trace")
@@ -142,6 +143,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.routine:
             return run_routine_headless(settings, args.routine)
+        if args.verify_me:
+            from jarvis.security.admin_gate import verify_interactive
+
+            return 0 if verify_interactive(settings.data_dir) else 1
         if args.set_password:
             from jarvis.security.admin_password import setup_interactive
 
