@@ -68,6 +68,10 @@ def default_registry(journal: Any = None, memory: Any = None, routines: Any = No
 
     for tool in vision.build():
         registry.register(tool)
+    from jarvis.tools import admin
+
+    for tool in admin.build():
+        registry.register(tool)
     registry.register(UndoLast(journal if journal is not None else UndoJournal(None), registry))
     if routines is not None:
         from jarvis import routines as routine_tools

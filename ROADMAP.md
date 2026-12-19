@@ -105,7 +105,7 @@ The assistant runs real commands on a real machine. That makes this non-negotiab
 | 0 Read | list windows, battery, search files, read clipboard | run |
 | 1 Reversible | open app, volume, move window, create file | run, log, undo entry |
 | 2 Destructive / external | delete, overwrite, send email/message, install, close unsaved app | spoken confirm: repeat target back, wait for "yes" |
-| 3 System | registry, services, firewall, admin, format, shutdown | confirm + elevated broker + typed or PIN confirm |
+| 3 System | registry, services, firewall, admin, format, shutdown | denied; only the Phase 8 admin tools, after yes + owner voice (or typed password) + UAC |
 
 Rules:
 - Typed tools first; raw PowerShell only through a runner that parses the command (PowerShell AST), checks an allowlist, and assigns a tier. Unknown cmdlets go to tier 2 or higher.
@@ -260,6 +260,14 @@ docs/adr/0011.
 - Settings UI: model choice, privacy (local-only mode), wake word, risk overrides.
 - Crash recovery, log rotation, local-only telemetry.
 - Red-team pass: prompt injection via files, web pages, window titles, audio.
+
+### Phase 8 — Admin actions (owner-only)
+Status (2026-12-19): **built**. Shut down or restart (delayed, cancellable with undo), install or uninstall apps with
+winget (exact ids), start/stop/restart Windows services (core and security services refused), firewall on/off. Each
+needs the owner's yes, then four random digits spoken in the owner's voice (local WeSpeaker voiceprint, local STT), or
+the typed admin password after two voice failures, and then the Windows UAC prompt. `jarvis --enroll-voice`,
+`--set-password` and `--verify-me` set it up and try it. Live check on Groq: 4/4 requests chose the right admin tool
+and stopped when the check said no. Eyes/face skipped: no IR camera or Windows Hello device. See docs/adr/0015.
 
 **Total: ~16–17 weeks** for one developer; phases 2 and 3 can run in parallel with two.
 

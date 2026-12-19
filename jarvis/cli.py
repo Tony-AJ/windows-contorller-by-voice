@@ -41,7 +41,9 @@ def build_memory(settings: Settings, log=print):
     return memory
 
 
-def build_agent(settings: Settings, confirmer: Confirmer = ask_user, memory=None, provider=None) -> Agent:
+def build_agent(
+    settings: Settings, confirmer: Confirmer = ask_user, memory=None, provider=None, admin_approver=None
+) -> Agent:
     from jarvis.routines import RoutineManager, RoutineStore
 
     journal = UndoJournal(settings.data_dir / "undo.jsonl")
@@ -58,6 +60,7 @@ def build_agent(settings: Settings, confirmer: Confirmer = ask_user, memory=None
         audit=AuditLog(settings.data_dir / "audit.jsonl"),
         limits=Limits(settings.agent_max_steps, settings.agent_max_input_tokens),
         policy=Policy.from_setting(settings.confirm_from),
+        admin_approver=admin_approver,
     )
     routines.bind(agent)
     agent.routines = routines
@@ -65,12 +68,16 @@ def build_agent(settings: Settings, confirmer: Confirmer = ask_user, memory=None
 
 
 def build_session(
-    settings: Settings, confirmer: Confirmer = ask_user, fast: bool = True, use_memory: bool = True
+    settings: Settings,
+    confirmer: Confirmer = ask_user,
+    fast: bool = True,
+    use_memory: bool = True,
+    admin_approver=None,
 ) -> Session:
     from jarvis.tools.apps import INDEX
 
     memory = build_memory(settings) if use_memory else None
-    agent = build_agent(settings, confirmer, memory)
+    agent = build_agent(settings, confirmer, memory, admin_approver=admin_approver)
     store = agent.routines.store
 
     def routine_name(spoken: str) -> str | None:
@@ -113,6 +120,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--startup", choices=["on", "off", "status"], help="start Jarvis (voice) at sign-in")
     parser.add_argument("--routine", help="run a saved routine without the LLM and exit (used by schedules)")
     parser.add_argument("--remind", metavar="ID", help="deliver a reminder now and exit (used by its scheduled task)")
+    parser.add_argument("--set-password", action="store_true", help="set or change the admin password")
+    parser.add_argument("--verify-me", action="store_true", help="try the admin voice/password check")
+    parser.add_argument(
+        "--enroll-voice",
+        nargs="?",
+        const="",
+        metavar="DIR",
+        help="record your voice for admin actions (or use the audio files in DIR)",
+    )
     parser.add_argument("--trace", action="store_true", help="print the step trace")
     args = parser.parse_args(argv)
     # Windows consoles default to cp1252; model output often has characters outside it (e.g. U+202F).
@@ -139,6 +155,25 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.routine:
             return run_routine_headless(settings, args.routine)
+        if args.verify_me:
+            from jarvis.security.admin_gate import verify_interactive
+
+            return 0 if verify_interactive(settings.data_dir) else 1
+        if args.set_password:
+            from jarvis.security.admin_password import setup_interactive
+
+            return 0 if setup_interactive(settings.data_dir) else 1
+        if args.enroll_voice is not None:
+            from pathlib import Path
+
+            from jarvis.voice import enroll
+
+            if args.enroll_voice:
+                files = enroll.enroll_from_files(Path(args.enroll_voice), settings.data_dir)
+            else:
+                files = enroll.enroll_from_mic(settings.data_dir)
+            enroll.build_voiceprint(settings.data_dir, files)
+            return 0
         if args.remind:
             from jarvis import reminders
 
@@ -149,8 +184,12 @@ def main(argv: list[str] | None = None) -> int:
 
             return run_voice(
                 settings,
-                lambda confirmer: build_session(
-                    settings, confirmer, fast=not args.no_fast, use_memory=not args.no_memory
+                lambda confirmer, admin_approver=None: build_session(
+                    settings,
+                    confirmer,
+                    fast=not args.no_fast,
+                    use_memory=not args.no_memory,
+                    admin_approver=admin_approver,
                 ),
                 tray=not args.no_tray,
                 speak=not args.no_speech,
@@ -163,7 +202,10 @@ def main(argv: list[str] | None = None) -> int:
             stats = Memory.open(settings.data_dir / "memory.sqlite", try_load()).system.build(INDEX.apps())
             print(json.dumps(stats))
             return 0
-        session = build_session(settings, fast=not args.no_fast, use_memory=not args.no_memory)
+        from jarvis.security.admin_gate import text_approver
+
+        session = build_session(settings, fast=not args.no_fast, use_memory=not args.no_memory,
+                                admin_approver=text_approver(settings.data_dir))  # fmt: skip
     except LLMError as exc:
         print(f"LLM not configured: {exc}", file=sys.stderr)
         return 2

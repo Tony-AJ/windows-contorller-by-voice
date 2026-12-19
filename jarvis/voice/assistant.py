@@ -194,6 +194,11 @@ class VoiceAssistant:
     # ------------------------------------------------------- confirmations
     def listen_once(self, timeout_s: float = 7.0) -> str:
         """Called from the worker: record the next utterance and return its text ("" if none)."""
+        audio = self.listen_audio_once(timeout_s)
+        return self.stt.transcribe(audio) if audio is not None else ""
+
+    def listen_audio_once(self, timeout_s: float = 10.0):
+        """Called from the worker: record the next utterance and return its audio (None if none)."""
         self._confirm_slot.clear()
         self._confirm_ready.clear()
         self.endpointer.reset()
@@ -201,6 +206,5 @@ class VoiceAssistant:
         self.set_state(State.CONFIRMING)
         if not self._confirm_ready.wait(timeout_s):
             self.set_state(State.BUSY)
-            return ""
-        audio = self._confirm_slot.get("audio")
-        return self.stt.transcribe(audio) if audio is not None else ""
+            return None
+        return self._confirm_slot.get("audio")
